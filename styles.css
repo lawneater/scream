@@ -1,0 +1,90 @@
+:root {
+  --bg: #14161a;
+  --panel: #1d2026;
+  --text: #e8eaed;
+  --muted: #9aa0a6;
+  --accent: #7c5cff;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 14px/1.5 system-ui, sans-serif;
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+}
+
+header {
+  display: flex;
+  gap: 8px;
+  padding: 10px;
+  background: var(--panel);
+}
+
+header input { flex: 1; }
+
+input, button, select, textarea {
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid #333842;
+  border-radius: 6px;
+  padding: 6px 10px;
+  font: inherit;
+}
+
+button { cursor: pointer; }
+button:hover { border-color: var(--accent); }
+
+#stats {
+  padding: 2px 12px;
+  color: var(--muted);
+  font-size: 12px;
+  min-height: 20px;
+}
+
+#status {
+  padding: 2px 12px;
+  font-size: 12px;
+  min-height: 20px;
+}
+
+.stage {
+  flex: 1;
+  position: relative;
+  min-height: 0;
+  padding: 0 10px;
+}
+
+video { width: 100%; height: 100%; background: #000; border-radius: 8px; }
+
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px;
+  background: var(--panel);
+}
+
+.controls details { position: relative; }
+.controls textarea { width: 340px; display: block; margin-bottom: 6px; }
+
+[hidden] { display: none !important; }
+
+#grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px;
+  max-height: 40vh;
+  overflow: auto;
+}
+
+#grid img { width: 110px; border-radius: 6px; cursor: pointer; }
+#grid img:hover { outline: 2px solid var(--accent); }
+
+.stage iframe { width: 100%; height: 100%; border: 0; border-radius: 8px; background: #000; }

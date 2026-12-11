@@ -1,0 +1,33 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Scream</title>
+<link rel="stylesheet" href="styles.css">
+<body>
+  <header>
+    <input id="q" placeholder="search titles">
+    <button id="search">Search</button>
+    <input id="tmdbkey" placeholder="TMDB key" title="themoviedb.org → settings → API (v3 key)">
+    <input id="magnet" placeholder="magnet:?xt=urn:btih:...">
+    <button id="play">Play</button>
+  </header>
+  <div id="grid" hidden></div>
+  <div id="stats"></div>
+  <div class="stage">
+    <video id="video" controls></video>
+    <iframe id="embed" hidden allowfullscreen allow="autoplay; encrypted-media"></iframe>
+  </div>
+  <div id="status"></div>
+  <section class="controls">
+    <label>Audio <select id="audio" disabled></select></label>
+    <label>Sub file <input type="file" id="subfile" accept=".srt,.vtt"></label>
+    <input id="suburl" placeholder=".srt/.vtt URL">
+    <button id="subload">Load sub URL</button>
+    <details>
+      <summary>Mirrors (subtitles / audio)</summary>
+      <textarea id="mirrors" rows="4" placeholder="one URL per line, tried in order"></textarea>
+      <button id="mirrorload">Subtitles from first working mirror</button>
+      <button id="audiomirrorload">Audio from first working mirror</button>
+    </details>
+  </section>
+  <script src="renderer.js"></script>
+</body>
