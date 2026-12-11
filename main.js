@@ -6,11 +6,15 @@ app.commandLine.appendSwitch('enable-blink-features', 'AudioVideoTracks')
 
 let win, client, server, torrent, WebTorrent
 
+// bare magnets (no trackers) starve on DHT alone; append public trackers like any client does
+const TRACKERS = ['udp://tracker.opentrackr.org:1337/announce', 'udp://open.stealth.si:80/announce', 'udp://explodie.org:6969/announce']
+
 ipcMain.handle('stream', async (_, magnet) => new Promise(async (resolve, reject) => {
   // webtorrent ships as ESM with top-level await, so it must be imported dynamically
   WebTorrent ??= (await import('webtorrent')).default
   client ??= new WebTorrent()
   torrent?.destroy()
+  if (!magnet.includes('tr=')) magnet += TRACKERS.map(t => `&tr=${encodeURIComponent(t)}`).join('')
   torrent = client.add(magnet)
   torrent.on('error', reject)
   torrent.on('ready', () => {
