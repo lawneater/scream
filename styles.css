@@ -247,3 +247,23 @@ button.play:hover { filter: brightness(1.15); }
   font-size: 12px;
   min-height: 18px;
 }
+/* ---------- phone (iPhone app) ---------- */
+body { height: 100dvh; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+
+@media (max-width: 700px) {
+  header { flex-wrap: wrap; padding: 8px 10px; }
+  #q { order: 3; flex: 1 1 calc(100% - 100px); min-width: 0; }
+  #search { order: 4; }
+  #apikey { margin-left: auto; width: 110px; }
+  input, button, select { font-size: 16px; } /* under 16px, iOS zooms the page on focus */
+  .card, .card img { width: 110px; }
+  .card img { height: 165px; }
+  .detail { flex-direction: column; gap: 14px; min-height: 0; padding: 16px 12px; }
+  .detail .poster { width: 140px; height: 210px; }
+  .detail h1 { font-size: 22px; }
+  .eps { grid-template-columns: 1fr; padding: 6px 10px 20px; }
+  .ep img, .ep .still { width: 120px; height: 68px; }
+  .stage { flex: 0 0 auto; aspect-ratio: 16 / 9; }
+  .bar, #servers { padding: 8px 10px; }
+  .bar button { white-space: nowrap; }
+}

@@ -160,7 +160,7 @@ async function loadEps (imdb, season) {
         ${ep.Poster && ep.Poster !== 'N/A' ? `<img loading="lazy" src="${ep.Poster}">` : '<div class="still"></div>'}
         <div class="epmeta">
           <b>${ep.Episode}. ${ep.Title || ''}</b>
-          <span class="muted">${ep.Runtime !== 'N/A' ? ep.Runtime : ''}${ep.Released !== 'N/A' ? ' · ' + ep.Released : ''}</span>
+          <span class="muted">${[ep.Runtime, ep.Released].filter(v => v && v !== 'N/A').join(' · ')}</span>
           <p></p>
         </div>`
       el.querySelector('p').textContent = ep.Plot || ''
@@ -226,7 +226,9 @@ $('back').onclick = () => cur ? openTitle(cur.imdb) : loadHome()
 $('logo').onclick = loadHome
 
 // ---------- P2P (WebTorrent) ----------
-window.scream.onStats(s => {
+// P2P runs in Electron's main process; the iPhone app has no bridge, so it gets streams only
+$('tab-p2p').hidden = !window.scream
+window.scream?.onStats(s => {
   $('stats').textContent = `${(s.progress * 100).toFixed(0)}% done · ${(s.down / 1024).toFixed(0)} kB/s · ${s.peers} peers`
 })
 
@@ -266,8 +268,16 @@ async function loadSubUrls (urls) {
 $('subload').onclick = () => loadSubUrls([$('suburl').value])
 $('mirrorload').onclick = () => loadSubUrls($('mirrors').value.split('\n'))
 
+// mirror subs ship whole ad cues (provider credits, "become VIP member", bare URLs): drop every cue that has an ad line.
+// Cues are blank-line separated blocks, and the blank lines must survive or the cues run together
+const AD_LINE = /^\s*(https?:\/\/|www\.)\S+\s*$|subtitles?\s+(by|downloaded|provided)|downloaded\s+from|ads?\s+by|ad-?transfer|subsplash|divxstage|opensubtitles|vip\s+member|remove\s+all\s+ads/i
+function stripAds (text) {
+  return text.replace(/\r/g, '').split(/\n\s*\n/).filter(cue => !cue.split('\n').some(l => AD_LINE.test(l))).join('\n\n')
+}
+
 function addSub (text, label) {
-  // SRT -> VTT: dots instead of commas in timestamps, plus the WEBVTT header
+  // drop ad cues, then SRT -> VTT: dots instead of commas in timestamps, plus the WEBVTT header
+  text = stripAds(text)
   const vtt = text.trim().startsWith('WEBVTT') ? text : 'WEBVTT\n\n' + text.replace(/\r/g, '').replace(/(\d{2}:\d{2}:\d{2}),(\d{3})/g, '$1.$2')
   video.querySelectorAll('track').forEach(t => t.remove())
   const track = document.createElement('track')

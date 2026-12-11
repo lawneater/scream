@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain } = require('electron')
+const { app, BrowserWindow, ipcMain, session } = require('electron')
 const path = require('path')
 
 // exposes video.audioTracks so dual-audio files can switch language (off by default in Chromium)
@@ -51,5 +51,21 @@ function createWindow () {
   win.loadFile('index.html')
 }
 
-app.whenReady().then(createWindow)
+// kill every window.open / target=_blank, including from embed iframes (ad popups). Not 'deny': ad scripts keep a
+// click-eating overlay until window.open returns a window, so let it "succeed" hidden and destroy it at once.
+// Also block embeds redirecting the whole app (top.location = ad); the app itself never navigates its top frame
+app.on('web-contents-created', (_, wc) => {
+  wc.setWindowOpenHandler(() => ({ action: 'allow', overrideBrowserWindowOptions: { show: false } }))
+  wc.on('did-create-window', w => w.destroy())
+  wc.on('will-navigate', e => e.preventDefault())
+})
+
+// embed popunder tags: these hijack clicks (dead player controls) and spawn popups, so they never load.
+// ad-rules.json is WebKit content-blocker format, shared with the iPhone app; its url-filters are valid JS regexes.
+// shortcut: hand-picked patterns seen on vidsrc/2embed; add new ones there when a host's ads come back
+const AD_RULES = require('./ad-rules.json').map(r => new RegExp(r.trigger['url-filter'], 'i'))
+app.whenReady().then(() => {
+  session.defaultSession.webRequest.onBeforeRequest((d, cb) => cb({ cancel: d.resourceType === 'script' && AD_RULES.some(r => r.test(d.url)) }))
+  createWindow()
+})
 app.on('window-all-closed', () => { client?.destroy(); app.quit() })

@@ -19,12 +19,20 @@ Or double-click `Scream.lnk` on the desktop — same thing without a terminal. I
 - **P2P** — magnet streaming (DHT + trackers + WebRTC peers), kept from the player days: subtitle file/URL/mirror list, in-file audio tracks + synced external audio
 - TMDB v3 key: paste once in the header (themoviedb.org → settings → API), persisted in localStorage
 
+## iPhone app
+
+`ios/` wraps the same UI (`index.html`, `renderer.js`, `styles.css`) in a WKWebView: catalogue + streams, no P2P, no PC needed. Every push builds an unsigned `Scream.ipa` on GitHub Actions (`.github/workflows/ios.yml`); fetch it with `gh run download <id> -n Scream-ipa` and install with Sideloadly (free Apple ID: reinstall every 7 days).
+
+Ad protection matches the desktop: `ad-rules.json` (WebKit content-blocker format) blocks the embeds' popunder scripts on both, popups are refused, embeds can't navigate the app away.
+
 ## Tests
 
 - `node test-site.js` — home → title → embed → host switch → search → tv episode, TMDB mocked (no key needed)
 - `node test-audio.js` — real app: audioTracks API present, external audio loads from mirrors (bad one skipped) and follows play/pause
 - `node test-engine.js [magnet]` — P2P engine + swarm + server URL
 - `node test-metadata.js` — magnet metadata exchange over loopback
+- `node test-adrules.js` — ad rules block the seen popunder tags, spare the players' scripts, stay WebKit-compilable
+- `node test-subs.js` — subtitle ad cues dropped, cue spacing kept
 
 Legal test torrent: Sintel (Blender Foundation).
 

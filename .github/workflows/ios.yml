@@ -1,0 +1,40 @@
+name: Build iPhone app
+on:
+  push:
+  workflow_dispatch:
+
+# A newer push makes the older build pointless.
+concurrency:
+  group: ${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    # shortcut: Intel runner because arm64 macOS queues were stalling (Dec 2026); switch to macos-latest when they recover.
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+      - name: Bundle the web UI
+        run: |
+          mkdir -p ios/Web
+          cp index.html renderer.js styles.css ad-rules.json ios/Web/
+      # Prebuilt release instead of brew, which spends minutes updating itself first.
+      - name: Generate Xcode project
+        working-directory: ios
+        run: |
+          curl -fsSL https://github.com/yonaskolb/XcodeGen/releases/latest/download/xcodegen.zip -o "$RUNNER_TEMP/xcodegen.zip"
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate
+      - name: Build unsigned app
+        working-directory: ios
+        run: xcodebuild -quiet -project Scream.xcodeproj -target Scream -configuration Release -sdk iphoneos CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
+      - name: Package IPA
+        working-directory: ios
+        run: |
+          mkdir Payload
+          cp -R build/Release-iphoneos/Scream.app Payload/
+          zip -qr Scream.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Scream-ipa
+          path: ios/Scream.ipa

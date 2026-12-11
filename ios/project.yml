@@ -1,0 +1,29 @@
+name: Scream
+options:
+  deploymentTarget:
+    iOS: "16.0"
+targets:
+  Scream:
+    type: application
+    platform: iOS
+    sources:
+      - path: Sources
+      - path: Web            # index.html, renderer.js, styles.css, ad-rules.json, copied from the repo root by the build workflow
+        type: folder
+        buildPhase: resources
+    info:
+      path: Sources/Info.plist
+      properties:
+        CFBundleDisplayName: Scream
+        UILaunchScreen: {}
+        UIStatusBarStyle: UIStatusBarStyleLightContent
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true           # some embed hosts still serve parts over plain http
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.personal.scream
+        MARKETING_VERSION: "1.0"
+        CURRENT_PROJECT_VERSION: 1
+        TARGETED_DEVICE_FAMILY: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
