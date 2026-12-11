@@ -20,11 +20,11 @@ ipcMain.handle('stream', async (_, magnet) => new Promise(async (resolve, reject
   torrent.on('ready', () => {
     const file = torrent.files.find(f => /\.(mp4|webm|mkv|m4v|mov|avi)$/i.test(f.name)) || torrent.files[0]
     // localhost HTTP bridge so <video> can read the file; the content itself comes from the P2P swarm.
-    // in webtorrent 2.8+ the server lives on the client: /webtorrent/{infoHash}/{fileIndex}
+    // in webtorrent 2.8+ the server lives on the client and routes by file path, not index: /webtorrent/{infoHash}/{path}
     server ??= client.createServer()
     server.listen(0, '127.0.0.1', () => {
       const { port } = server.address()
-      resolve({ url: `http://127.0.0.1:${port}/webtorrent/${torrent.infoHash}/${torrent.files.indexOf(file)}`, name: file.name })
+      resolve({ url: `http://127.0.0.1:${port}/webtorrent/${torrent.infoHash}/${encodeURI(file.path.replace(/\\/g, '/'))}`, name: file.name })
     })
     const iv = setInterval(() => {
       if (!win || win.isDestroyed()) return clearInterval(iv)

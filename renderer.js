@@ -12,34 +12,34 @@ function show (v) {
   if (v !== 'player') { embed.src = 'about:blank'; video.pause() }
 }
 
-// ---------- TMDB ----------
-const tmdbKey = () => $('tmdbkey').value.trim()
-$('tmdbkey').value = localStorage.tmdbkey || ''
-$('tmdbkey').onchange = () => { localStorage.tmdbkey = tmdbKey() }
+// ---------- OMDb (replaces TMDB: free key, email only, no Project URL) ----------
+const omdbKey = () => $('apikey').value.trim()
+$('apikey').value = localStorage.omdbkey || ''
+$('apikey').onchange = () => { localStorage.omdbkey = omdbKey() }
 
-async function tmdb (path, params = '') {
-  const r = await fetch(`https://api.themoviedb.org/3${path}?api_key=${tmdbKey()}${params ? '&' + params : ''}`)
-  if (!r.ok) throw new Error(`TMDB HTTP ${r.status}`)
-  return r.json()
+async function omdb (params) {
+  const r = await fetch(`https://www.omdbapi.com/?apikey=${omdbKey()}&${params}`)
+  const j = await r.json()
+  if (j.Response === 'False') throw new Error(j.Error || `OMDb HTTP ${r.status}`)
+  return j
 }
 
-// ---------- home: catalogue rows ----------
+// ---------- home: catalogue rows (OMDb has no trending endpoint, so: curated + search-driven) ----------
 const ROWS = [
-  ['Trending Movies', '/trending/movie/week'],
-  ['Popular Movies', '/movie/popular'],
-  ['Top Rated Movies', '/movie/top_rated'],
-  ['Trending TV', '/trending/tv/week'],
+  ['Top Rated Movies', { s: 'top rated', type: 'movie' }],
+  ['Popular Movies', { s: 'popular', type: 'movie' }],
+  ['Top Rated TV', { s: 'top rated', type: 'series' }],
 ]
 
 async function loadHome () {
   show('home')
   $('home').innerHTML = ''
-  if (!tmdbKey()) return status('Paste a TMDB v3 key in the header (themoviedb.org → settings → API)')
+  if (!omdbKey()) return status('Paste a free OMDb key in the header (omdbapi.com/apikey.aspx — email only, no URL)')
   status('Loading…')
   try {
-    const rows = await Promise.all(ROWS.map(([, p]) => tmdb(p)))
+    const rows = await Promise.all(ROWS.map(([, p]) => omdb(`s=${encodeURIComponent(p.s)}&type=${p.type}`)))
     rows.forEach((data, i) => {
-      const items = (data.results || []).filter(m => m.poster_path)
+      const items = (data.Search || []).filter(m => m.Poster !== 'N/A')
       if (!items.length) return
       const sec = document.createElement('section')
       sec.className = 'row'
@@ -47,7 +47,7 @@ async function loadHome () {
       h.textContent = ROWS[i][0]
       const cards = document.createElement('div')
       cards.className = 'cards'
-      for (const m of items) cards.append(card(m.media_type || 'movie', m))
+      for (const m of items) cards.append(card(m.Type, m))
       sec.append(h, cards)
       $('home').append(sec)
     })
@@ -60,15 +60,15 @@ function card (type, m) {
   el.className = 'card'
   const img = document.createElement('img')
   img.loading = 'lazy'
-  img.src = `https://image.tmdb.org/t/p/w342${m.poster_path}`
+  img.src = m.Poster
   const cap = document.createElement('div')
   cap.className = 'cap'
-  cap.textContent = m.title || m.name || ''
+  cap.textContent = m.Title || ''
   const yr = document.createElement('span')
-  yr.textContent = (m.release_date || m.first_air_date || '').slice(0, 4)
+  yr.textContent = (m.Year || '').slice(0, 4)
   cap.append(yr)
   el.append(img, cap)
-  el.onclick = () => openTitle(type, m.id)
+  el.onclick = () => openTitle(m.imdbID)
   return el
 }
 
@@ -76,17 +76,17 @@ function card (type, m) {
 async function doSearch () {
   const q = $('q').value.trim()
   if (!q) return
-  if (!tmdbKey()) return status('Paste a TMDB v3 key first')
+  if (!omdbKey()) return status('Paste an OMDb key first')
   status('Searching…')
   try {
-    const { results } = await tmdb('/search/multi', `query=${encodeURIComponent(q)}`)
-    const items = (results || []).filter(m => m.poster_path && (m.media_type === 'movie' || m.media_type === 'tv'))
+    const { Search } = await omdb(`s=${encodeURIComponent(q)}`)
+    const items = (Search || []).filter(m => m.Poster !== 'N/A')
     $('results').innerHTML = ''
     const h = document.createElement('h2')
     h.textContent = `Results for “${q}”`
     const cards = document.createElement('div')
     cards.className = 'cards wrap'
-    for (const m of items) cards.append(card(m.media_type, m))
+    for (const m of items) cards.append(card(m.Type, m))
     $('results').append(h, cards)
     show('results')
     status(items.length ? '' : 'No results')
@@ -96,32 +96,31 @@ $('search').onclick = doSearch
 $('q').onkeydown = e => { if (e.key === 'Enter') doSearch() }
 
 // ---------- title page ----------
-async function openTitle (type, id) {
+async function openTitle (imdb) {
   show('title')
   $('title').innerHTML = '<p class="muted pad">Loading…</p>'
   try {
-    const t = await tmdb(`/${type}/${id}`)
-    const year = (t.release_date || t.first_air_date || '').slice(0, 4)
-    cur = { type, id, imdb: t.imdb_id || '', name: `${t.title || t.name} (${year})` }
+    const t = await omdb(`i=${imdb}&plot=full`)
+    const type = t.Type === 'series' ? 'series' : 'movie'
+    cur = { type, imdb, name: `${t.Title} (${(t.Year || '').slice(0, 4)})` }
 
     const head = document.createElement('div')
     head.className = 'detail'
-    if (t.backdrop_path) head.style.backgroundImage = `linear-gradient(rgba(11,13,16,.55), rgba(11,13,16,.96)), url(https://image.tmdb.org/t/p/w1280${t.backdrop_path})`
     head.innerHTML = `
-      ${t.poster_path ? `<img class="poster" src="https://image.tmdb.org/t/p/w342${t.poster_path}">` : ''}
+      ${t.Poster !== 'N/A' ? `<img class="poster" src="${t.Poster}">` : ''}
       <div class="meta">
         <h1></h1>
         <div class="chips">
-          ${t.vote_average ? `<span class="chip">★ ${t.vote_average.toFixed(1)}</span>` : ''}
-          ${(t.genres || []).map(g => `<span class="chip">${g.name}</span>`).join('')}
-          ${t.runtime ? `<span class="chip">${Math.floor(t.runtime / 60)}h ${t.runtime % 60}m</span>` : ''}
-          ${t.number_of_seasons ? `<span class="chip">${t.number_of_seasons} season${t.number_of_seasons > 1 ? 's' : ''}</span>` : ''}
+          ${t.imdbRating !== 'N/A' ? `<span class="chip">★ ${t.imdbRating}</span>` : ''}
+          ${t.Genre !== 'N/A' ? t.Genre.split(', ').map(g => `<span class="chip">${g}</span>`).join('') : ''}
+          ${t.Runtime !== 'N/A' ? `<span class="chip">${t.Runtime}</span>` : ''}
+          ${t.totalSeasons ? `<span class="chip">${t.totalSeasons} season${t.totalSeasons > 1 ? 's' : ''}</span>` : ''}
         </div>
         <p class="overview"></p>
         <div class="actions"></div>
       </div>`
-    head.querySelector('h1').textContent = `${t.title || t.name} (${year})`
-    head.querySelector('.overview').textContent = t.overview || ''
+    head.querySelector('h1').textContent = `${t.Title} (${(t.Year || '').slice(0, 4)})`
+    head.querySelector('.overview').textContent = t.Plot || ''
     $('title').innerHTML = ''
     $('title').append(head)
 
@@ -133,54 +132,54 @@ async function openTitle (type, id) {
       b.onclick = () => play({ s: 0, e: 0 })
       actions.append(b)
     } else {
-      const seasons = (t.seasons || []).filter(s => s.season_number > 0)
+      const n = Math.max(1, +t.totalSeasons || 1)
       const sel = document.createElement('select')
-      for (const s of seasons) sel.append(new Option(`${s.name || 'Season ' + s.season_number} · ${s.episode_count} ep`, s.season_number))
-      sel.onchange = () => loadEps(id, +sel.value)
+      for (let i = 1; i <= n; i++) sel.append(new Option(`Season ${i}`, i))
+      sel.onchange = () => loadEps(imdb, +sel.value)
       actions.append(sel)
       const list = document.createElement('div')
       list.id = 'eps'
       list.className = 'eps'
       $('title').append(list)
-      if (seasons.length) loadEps(id, seasons[0].season_number)
+      loadEps(imdb, 1)
     }
     status('')
   } catch (e) { status(`Title: ${e.message}`) }
 }
 
-async function loadEps (id, season) {
+async function loadEps (imdb, season) {
   const list = $('eps')
   list.innerHTML = '<p class="muted pad">Loading episodes…</p>'
   try {
-    const { episodes } = await tmdb(`/tv/${id}/season/${season}`)
+    const { Episodes } = await omdb(`i=${imdb}&Season=${season}`)
     list.innerHTML = ''
-    for (const ep of episodes || []) {
+    for (const ep of Episodes || []) {
       const el = document.createElement('div')
       el.className = 'ep'
       el.innerHTML = `
-        ${ep.still_path ? `<img loading="lazy" src="https://image.tmdb.org/t/p/w300${ep.still_path}">` : '<div class="still"></div>'}
+        ${ep.Poster && ep.Poster !== 'N/A' ? `<img loading="lazy" src="${ep.Poster}">` : '<div class="still"></div>'}
         <div class="epmeta">
-          <b>${ep.episode_number}. ${ep.name || ''}</b>
-          <span class="muted">${ep.runtime ? ep.runtime + ' min' : ''}${ep.air_date ? ' · ' + ep.air_date : ''}</span>
+          <b>${ep.Episode}. ${ep.Title || ''}</b>
+          <span class="muted">${ep.Runtime !== 'N/A' ? ep.Runtime : ''}${ep.Released !== 'N/A' ? ' · ' + ep.Released : ''}</span>
           <p></p>
         </div>`
-      el.querySelector('p').textContent = ep.overview || ''
-      el.onclick = () => play({ s: season, e: ep.episode_number })
+      el.querySelector('p').textContent = ep.Plot || ''
+      el.onclick = () => play({ s: season, e: +ep.Episode })
       list.append(el)
     }
-    if (!(episodes || []).length) list.innerHTML = '<p class="muted pad">No episodes.</p>'
+    if (!(Episodes || []).length) list.innerHTML = '<p class="muted pad">No episodes.</p>'
   } catch (e) { list.innerHTML = `<p class="muted pad">Episodes: ${e.message}</p>` }
 }
 
 // ---------- player: embed hosts + P2P ----------
-// free embed providers, like the mirror sites use; vidsrc.me takes TMDB ids, the rest need IMDb
+// free embed providers, like the mirror sites use; all take IMDb ids now (Vidsrc.me's TMDB route dropped with the TMDB layer)
 const HOSTS = [
   { name: 'Vidsrc', url: c => c.s ? `https://vidsrc.to/embed/tv/${c.imdb}/${c.s}/${c.e}` : `https://vidsrc.to/embed/movie/${c.imdb}` },
   { name: 'Vidsrc.net', url: c => c.s ? `https://vidsrc.net/embed/tv/${c.imdb}/${c.s}/${c.e}` : `https://vidsrc.net/embed/movie/${c.imdb}` },
-  { name: 'Vidsrc.me', url: c => c.s ? `https://vidsrc.me/embed/tv?tmdb=${c.id}&season=${c.s}&episode=${c.e}` : `https://vidsrc.me/embed/movie?tmdb=${c.id}` },
+  { name: 'Vidsrc.me', url: c => `https://vidsrc.me/embed/${c.s ? 'tv' : 'movie'}/${c.imdb}${c.s ? `/${c.s}/${c.e}` : ''}` },
   { name: '2Embed', url: c => c.s ? `https://www.2embed.cc/embedtv/${c.imdb}&s=${c.s}&e=${c.e}` : `https://www.2embed.cc/embed/${c.imdb}` },
 ]
-const needsImdb = h => h.name !== 'Vidsrc.me'
+const needsImdb = () => true
 
 function play (info) {
   cur = { ...cur, ...info }
@@ -198,6 +197,7 @@ function renderServers () {
     const b = document.createElement('button')
     b.textContent = h.name
     if (needsImdb(h) && !cur.imdb) { b.disabled = true; b.title = 'this title has no IMDb id' }
+    // needsImdb is now always true (every host takes IMDb ids); kept for the disabled-state guard
     else {
       b.onclick = () => {
         embed.src = h.url(cur)
@@ -222,7 +222,7 @@ function setSource (src) {
 }
 $('tab-embed').onclick = () => setSource('embed')
 $('tab-p2p').onclick = () => setSource('p2p')
-$('back').onclick = () => cur ? openTitle(cur.type, cur.id) : loadHome()
+$('back').onclick = () => cur ? openTitle(cur.imdb) : loadHome()
 $('logo').onclick = loadHome
 
 // ---------- P2P (WebTorrent) ----------

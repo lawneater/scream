@@ -41,7 +41,7 @@ header {
 }
 
 #q { flex: 1; }
-#tmdbkey { width: 130px; }
+#apikey { width: 130px; }
 
 input, button, select, textarea {
   background: var(--card);
