@@ -31,6 +31,8 @@ fs.writeFileSync(wav, buf)
     rec.start(); setTimeout(() => { clearInterval(iv); rec.stop() }, 4000)
   }))
 
+  await win.evaluate(() => show('player')) // the player view (and its P2P panel) is hidden on the home view
+  await win.click('#tab-p2p')
   await win.click('details summary')
   await win.fill('#mirrors', `http://127.0.0.1:1/missing.wav\nfile:///${wav.replace(/\\/g, '/')}`)
   await win.click('#audiomirrorload')

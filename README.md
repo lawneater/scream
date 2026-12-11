@@ -1,6 +1,6 @@
 # Scream
 
-Desktop video player for direct magnet-link streaming (BitTorrent P2P, no central video server). Electron + WebTorrent.
+Private streaming app: TMDB catalogue → title page → watch via **embed hosts** or **P2P** (WebTorrent magnets). Electron.
 
 ## Run
 
@@ -13,11 +13,20 @@ Or double-click `Scream.lnk` on the desktop — same thing without a terminal. I
 
 ## Features
 
-- Magnet link streaming (DHT + trackers + WebRTC peers via wss trackers)
-- Subtitles: local `.srt`/`.vtt` file, URL, or mirror list (tried in order, first usable wins)
-- Audio selector: language tracks inside one file (`video.audioTracks`, enabled in `main.js` via the `AudioVideoTracks` Blink flag) plus an external audio track from the mirror list, kept in sync with the video
-- Mirror list (one URL per line): "Subtitles from first working mirror" / "Audio from first working mirror"
-- Site: TMDB search → poster grid → embed player (vidsrc-style) by IMDb ID. Paste a v3 key in the header once (persisted). Movies only; tv needs season/episode in the embed URL.
+- **Catalogue** — home rows (Trending / Popular / Top Rated movies, Trending TV), multi-search (movies + tv)
+- **Title page** — backdrop, poster, rating, genres, overview; tv: season picker + episode list
+- **Streams** — embed player with a host switcher: Vidsrc (`.to`), Vidsrc.net, Vidsrc.me, 2Embed. All free, no key. Vidsrc.me takes TMDB ids; the others need an IMDb id (disabled per-title when there is none).
+- **P2P** — magnet streaming (DHT + trackers + WebRTC peers), kept from the player days: subtitle file/URL/mirror list, in-file audio tracks + synced external audio
+- TMDB v3 key: paste once in the header (themoviedb.org → settings → API), persisted in localStorage
+
+## Tests
+
+- `node test-site.js` — home → title → embed → host switch → search → tv episode, TMDB mocked (no key needed)
+- `node test-audio.js` — real app: audioTracks API present, external audio loads from mirrors (bad one skipped) and follows play/pause
+- `node test-engine.js [magnet]` — P2P engine + swarm + server URL
+- `node test-metadata.js` — magnet metadata exchange over loopback
+
+Legal test torrent: Sintel (Blender Foundation).
 
 ## Known gotchas
 
@@ -26,12 +35,9 @@ Or double-click `Scream.lnk` on the desktop — same thing without a terminal. I
 - If `electron/dist` is empty after install, extract `electron-v33.4.11-win32-x64.zip` from `%LOCALAPPDATA%\electron\Cache` into it and write `path.txt` = `electron.exe`.
 - `path.txt` must be exactly `electron.exe` with no newline: a CRLF (e.g. written by PowerShell `Set-Content`) makes spawn fail with ENOENT on `electron.exe\r\n`. Write with `printf 'electron.exe' > node_modules/electron/path.txt`.
 - WebTorrent 2.8's HTTP bridge is per-client: `http://127.0.0.1:<port>/webtorrent/{infoHash}/{fileIndex}`.
+- **vidsrc.xyz is dead** (2026-12-11, from this PC — DNS/TLS timeout). `vidsrc.to` is the same family and live; the host list in `renderer.js` is one line per host.
+- Next step (phase 2): resolve the m3u8 out of an embed and play it directly with hls.js (Chromium won't play m3u8 natively).
 
-## Tests
+## Git
 
-Legal test torrent: Sintel (Blender Foundation).
-
-- `node test-engine.js [magnet]` — engine + swarm + server URL
-- `node test-metadata.js` — magnet metadata exchange over loopback
-- `node test-audio.js` — real app: audioTracks API present, external audio loads from mirrors (bad one skipped) and follows play/pause
-- `node test-site.js` — search → grid → embed URL, TMDB mocked (no key needed)
+`main` — baseline commit is the phase-1 player; the catalogue app is the second commit.
