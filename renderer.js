@@ -68,6 +68,9 @@ function card (m) {
   const img = document.createElement('img')
   img.loading = 'lazy'
   img.src = m.poster
+  img.alt = m.name || ''
+  // the image server has no cover for many obscure titles (404): show a title tile instead of a blank box
+  img.onerror = () => img.replaceWith(Object.assign(document.createElement('div'), { className: 'ph', textContent: m.name || '' }))
   const cap = document.createElement('div')
   cap.className = 'cap'
   cap.textContent = m.name || ''
@@ -122,7 +125,7 @@ async function openTitle (type, id) {
     head.className = 'detail'
     if (t.background) head.style.backgroundImage = `linear-gradient(90deg, var(--bg) 25%, rgba(11,13,16,.6)), url("${t.background}")`
     head.innerHTML = `
-      ${t.poster ? `<img class="poster" src="${t.poster}">` : ''}
+      ${t.poster ? `<img class="poster" src="${t.poster}" onerror="this.remove()">` : ''}
       <div class="meta">
         <h1></h1>
         <div class="chips"></div>
@@ -182,7 +185,7 @@ function renderEps (season) {
     const el = document.createElement('div')
     el.className = 'ep' + (seen.has(`${cur.imdb}:${ep.season}:${ep.episode}`) ? ' seen' : '')
     el.innerHTML = `
-      ${ep.thumbnail ? `<img loading="lazy" src="${ep.thumbnail}">` : '<div class="still"></div>'}
+      ${ep.thumbnail ? `<img loading="lazy" src="${ep.thumbnail}" onerror="this.className='still';this.removeAttribute('src')">` : '<div class="still"></div>'}
       <div class="epmeta">
         <b></b>
         <span class="muted">${ep.released ? ep.released.slice(0, 10) : ''}</span>

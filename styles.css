@@ -93,7 +93,22 @@ main { flex: 1; overflow-y: auto; }
   display: block;
 }
 
-.card:hover img { outline: 2px solid var(--accent); }
+.card:hover img, .card:hover .ph { outline: 2px solid var(--accent); }
+
+.card .ph {
+  width: 140px;
+  height: 210px;
+  border-radius: 8px;
+  background: linear-gradient(160deg, var(--card), #2a2140);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  overflow: hidden;
+}
 
 .card .cap {
   font-size: 12px;
@@ -257,8 +272,8 @@ body { height: 100dvh; padding: env(safe-area-inset-top) env(safe-area-inset-rig
   header { flex-wrap: wrap; padding: 8px 10px; }
   #q { min-width: 0; }
   input, button, select { font-size: 16px; } /* under 16px, iOS zooms the page on focus */
-  .card, .card img { width: 110px; }
-  .card img { height: 165px; }
+  .card, .card img, .card .ph { width: 110px; }
+  .card img, .card .ph { height: 165px; }
   .detail { flex-direction: column; gap: 14px; min-height: 0; padding: 16px 12px; }
   .detail .poster { width: 140px; height: 210px; }
   .detail h1 { font-size: 22px; }
