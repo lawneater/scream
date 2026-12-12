@@ -73,7 +73,14 @@ app.on('web-contents-created', (_, wc) => {
 // ad-rules.json is WebKit content-blocker format, shared with the iPhone app; its url-filters are valid JS regexes.
 // shortcut: hand-picked patterns seen on vidsrc/2embed; add new ones there when a host's ads come back
 const AD_RULES = require('./ad-rules.json').map(r => new RegExp(r.trigger['url-filter'], 'i'))
+// Aegis Shield (vidsync) refuses "automated browsers", and its bot-detect reads the Electron fingerprint,
+// not the UA — a spoofed UA alone still walled. The embeds carry the escape hatch: `?aegis=bypass` in the
+// URL makes the player set its own bypass flag and skip the check. renderer.js appends it; this only keeps
+// the UA out of the "Electron" tell for the hosts that do read it.
+// session, not webContents: the embeds are iframes with their own frame UAs, and this must reach every one.
+const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
 app.whenReady().then(() => {
+  session.defaultSession.setUserAgent(UA)
   session.defaultSession.webRequest.onBeforeRequest((d, cb) => cb({ cancel: d.resourceType === 'script' && AD_RULES.some(r => r.test(d.url)) }))
   createWindow()
 })

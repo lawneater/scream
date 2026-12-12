@@ -15,7 +15,8 @@ Or double-click `Scream.lnk` on the desktop — same thing without a terminal. I
 
 - **Catalogue** — [Cinemeta](https://v3-cinemeta.strem.io) (Stremio's public IMDb catalogue, no key): rows for popular movies/series + genres, search across movies and series
 - **Title page** — backdrop, poster, rating, genres, plot; series: season picker + episodes with thumbnails, ✓ on watched ones, "Continue SxxEyy"
-- **Streams** — embed player with SUB servers (original audio + subtitles: Vidsrc, 2Embed, VidSync) and DUB servers (German, English: VidSync `dubLang`, original audio when a title has no dub). The 🌐 Language button sets preferred audio (German / English / Native) and subtitles (German / English / Off), stored on the device; the preferred dub plays first, Native plays the SUB server you used last. Ad lines in the players' subtitles are removed (`subfilter.js`, injected into every player frame)
+- **Streams** — embed player with **SUB** servers (original audio + subtitles: Vidsrc, VidSync, 2Embed, AnyEmbed, VidLink) and **DUB** servers (VidSync, VidStuck), shown only when a dub language is picked. The 🌐 Language button sets the audio language (Native + 14 languages with a dub track) and the subtitle language (Off + 32), stored on the device; a chosen dub plays the DUB servers first, Native plays the SUB server you used last. Ad lines in the players' subtitles are removed (`subfilter.js`, injected into every player frame)
+- **Aegis Shield** — VidSync's anti-bot walls an embedded Electron with "Automated Browser Detected". Its bot-detect reads the Electron fingerprint, so the spoofed Chrome UA in `main.js` alone does not clear it; the embeds carry the escape hatch, `?aegis=bypass` (read from VidSync's own bundle), which sets `sessionStorage.vs_aegis_bypass` and skips the check. The flag is sticky, so one bypassed load unlocks the host for the session
 - **Player** — Prev/Next episode (crosses seasons, skips unaired), episode name in the bar, Continue Watching row on home (localStorage)
 - **P2P** (desktop only) — magnet streaming (DHT + trackers + WebRTC peers): subtitle file/URL/mirror list, in-file audio tracks + synced external audio
 
@@ -48,7 +49,8 @@ Legal test torrent: Sintel (Blender Foundation).
 - If `electron/dist` is empty after install, extract `electron-v33.4.11-win32-x64.zip` from `%LOCALAPPDATA%\electron\Cache` into it and write `path.txt` = `electron.exe`.
 - `path.txt` must be exactly `electron.exe` with no newline: a CRLF (e.g. written by PowerShell `Set-Content`) makes spawn fail with ENOENT on `electron.exe\r\n`. Write with `printf 'electron.exe' > node_modules/electron/path.txt`.
 - WebTorrent 2.8's HTTP bridge is per-client: `http://127.0.0.1:<port>/webtorrent/{infoHash}/{fileIndex}`.
-- **vidsrc.xyz is dead** (2026-12-11, from this PC — DNS/TLS timeout). `vidsrc.to` is the same family and live; the host list in `renderer.js` is one line per host.
+- **Host survey, 2026-12-12, from this PC** (Electron probe, Inception/Breaking Bad): live = Vidsrc (`vidsrc.me`→`vidsrc.sh`), VidSync, 2Embed, AnyEmbed (`anyembed.xyz`, reached via `embed.smashystream.com`), VidLink, VidStuck. Dead or broken = vidsrc.cc (Cloudflare 522), vidsrc.xyz/.net/.is/.pro/.fun, 2embed.to/.pub, vidlink.to, superembed, autoembed, vidbolt, vidstreaming, vidhub, filelions→vidhidepro (404), embed.su, embed.ru, ridomovie (404), multiembed (wrong content + captcha). The host list in `renderer.js` is one line per host.
+- **VidLink's TV route is `/tv/{tmdb}/{season}/{episode}`** — the IMDb form 404s. VidStuck wants `?dubLang=<iso>&dubType=1`; VidSync accepts either the ISO code or the English name and comma-separates `dubLang` for a fallback chain (`?dubLang=hindi,english`).
 - Next step (phase 2): resolve the m3u8 out of an embed and play it directly with hls.js (Chromium won't play m3u8 natively).
 
 ## Git

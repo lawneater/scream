@@ -211,28 +211,75 @@ function renderEps (season) {
 }
 
 // ---------- player: embed hosts + P2P ----------
-// free embed providers, like the mirror sites use; all take IMDb ids now (Vidsrc.me's TMDB route dropped with the TMDB layer)
-// language preferences (Language button): audio German / English / native, subtitles German / English / off
-const PREF_DEFAULT = { audio: 'native', subs: 'english' }
+// free embed providers, like the mirror sites use. SUB = original audio + subtitles, DUB = dubbed audio;
+// a host is in the DUB group when it takes a dub param, in SUB when it takes none or only a subtitle one.
+//
+// language preferences (Language button): one audio language, one subtitle language, from LANGS below.
+const PREF_DEFAULT = { audio: 'native', subs: 'en' }
 const pref = k => localStorage['pref_' + k] || PREF_DEFAULT[k]
-const SUBLANG = { german: { ds: 'de', vs: 'German' }, english: { ds: 'en', vs: 'English' }, off: {} }
 
-// VidSync takes TMDB ids; dubLang asks for that audio track and plays the original when a title has none
-const vidsync = dub => c => {
-  const q = new URLSearchParams()
-  if (dub) q.set('dubLang', dub)
-  if (SUBLANG[pref('subs')].vs) q.set('subtitle', SUBLANG[pref('subs')].vs)
-  return `https://vidsync.pro/embed/${c.s ? `tv/${c.tmdb}/${c.s}/${c.e}` : `movie/${c.tmdb}`}${q.size ? '?' + q : ''}`
-}
-// SUB = original audio + subtitles, DUB = dubbed audio. vidsrc.me (not .to: a query string makes vidsrc.to lose the id)
-// takes ds_lang for the subtitle language; vidsrc.net is gone (parked domain); 2Embed takes no language
-const HOSTS = [
-  { group: 'sub', name: 'Vidsrc', url: c => `https://vidsrc.me/embed/${c.s ? `tv/${c.imdb}/${c.s}/${c.e}` : `movie/${c.imdb}`}${SUBLANG[pref('subs')].ds ? `?ds_lang=${SUBLANG[pref('subs')].ds}` : ''}` },
-  { group: 'sub', name: '2Embed', url: c => c.s ? `https://www.2embed.cc/embedtv/${c.imdb}&s=${c.s}&e=${c.e}` : `https://www.2embed.cc/embed/${c.imdb}` },
-  { group: 'sub', name: 'VidSync', tmdb: true, url: vidsync() },
-  { group: 'dub', dub: 'german', name: 'German', tmdb: true, url: vidsync('german') },
-  { group: 'dub', dub: 'english', name: 'English', tmdb: true, url: vidsync('english') },
+// Languages. `iso` is what every provider wants (ISO 639-1); `name` is VidSync's own display name, which its
+// normalizer also accepts; `dub` marks the 21 VidSync actually has a dub track for (VidStuck's set is similar).
+// Subtitles are a much wider mesh (VidSync claims 190+), so a language can be subbable without being dubbable.
+const LANGS = [
+  ['de', 'German', 'Deutsch', 1], ['en', 'English', 'English', 1], ['es', 'Spanish', 'Español', 1],
+  ['fr', 'French', 'Français', 1], ['it', 'Italian', 'Italiano', 1], ['pt', 'Portuguese', 'Português', 1],
+  ['ru', 'Russian', 'Русский', 1], ['tr', 'Turkish', 'Türkçe', 1], ['ar', 'Arabic', 'العربية', 1],
+  ['hi', 'Hindi', 'हिन्दी', 1], ['ja', 'Japanese', '日本語', 1], ['ko', 'Korean', '한국어', 1],
+  ['zh', 'Chinese', '中文', 1], ['pl', 'Polish', 'Polski', 1],
+  ['uk', 'Ukrainian', 'Українська', 0], ['nl', 'Dutch', 'Nederlands', 0], ['sv', 'Swedish', 'Svenska', 0],
+  ['no', 'Norwegian', 'Norsk', 0], ['da', 'Danish', 'Dansk', 0], ['fi', 'Finnish', 'Suomi', 0],
+  ['cs', 'Czech', 'Čeština', 0], ['el', 'Greek', 'Ελληνικά', 0], ['hu', 'Hungarian', 'Magyar', 0],
+  ['ro', 'Romanian', 'Română', 0], ['bg', 'Bulgarian', 'Български', 0], ['he', 'Hebrew', 'עברית', 0],
+  ['fa', 'Persian', 'فارسی', 0], ['id', 'Indonesian', 'Bahasa Indonesia', 0], ['th', 'Thai', 'ไทย', 0],
+  ['vi', 'Vietnamese', 'Tiếng Việt', 0], ['ta', 'Tamil', 'தமிழ்', 0], ['te', 'Telugu', 'తెలుగు', 0],
 ]
+const lang = code => LANGS.find(l => l[0] === code)
+const langName = code => lang(code)?.[1] || code // VidSync takes the English name or the code; the name reads better in a URL
+
+// ---------- embed hosts ----------
+// Each host says which id it takes (`id: 'imdb' | 'tmdb'`) and how it reads language:
+//   audio → VidSync `dubLang` (English name), VidStuck `dubLang` (ISO code) + `dubType=1`
+//   subs  → VidSync `subtitle` (English name), Vidsrc `ds_lang` (ISO code)
+// A host with neither (2Embed, AnyEmbed, VidLink) plays whatever audio and subtitles it ships.
+//
+// Aegis Shield: VidSync's anti-bot walls an embedded Electron with "Automated Browser Detected" — its
+// bot-detect reads the Electron fingerprint, so a spoofed UA alone does not clear it. `?aegis=bypass`
+// (read from VidSync's own bundle) makes the player set `sessionStorage.vs_aegis_bypass` and skip the
+// check; the flag is sticky, so one bypassed load unlocks the host for the rest of the app session.
+// shortcut: the bypass is a query flag in shipped client JS — if a VidSync redeploy drops it, the dub
+// servers wall again and VidStuck is the only dub source left.
+// appended to the embed path, not passed through qs(): it is a valueless flag and URLSearchParams
+// would percent-encode the `=` in the key
+const AEGIS = '?aegis=bypass'
+
+const HOSTS = [
+  { group: 'sub', name: 'Vidsrc', id: 'imdb',
+    url: c => `https://vidsrc.me/embed/${c.s ? `tv/${c.imdb}/${c.s}/${c.e}` : `movie/${c.imdb}`}${pref('subs') !== 'off' ? `?ds_lang=${pref('subs')}` : ''}` },
+  { group: 'sub', name: 'VidSync', id: 'tmdb',
+    url: c => qs(vidsync(c), { ...(pref('subs') !== 'off' && { subtitle: langName(pref('subs')) }) }) },
+  { group: 'sub', name: '2Embed', id: 'imdb',
+    url: c => c.s ? `https://www.2embed.cc/embedtv/${c.imdb}&s=${c.s}&e=${c.e}` : `https://www.2embed.cc/embed/${c.imdb}` },
+  { group: 'sub', name: 'AnyEmbed', id: 'tmdb',
+    url: c => `https://anyembed.xyz/embed/${c.s ? `tmdb-tv-${c.tmdb}-${c.s}-${c.e}` : `tmdb-movie-${c.tmdb}`}` },
+  { group: 'sub', name: 'VidLink', id: 'tmdb',
+    url: c => `https://vidlink.pro/${c.s ? `tv/${c.tmdb}/${c.s}/${c.e}` : `movie/${c.tmdb}`}` },
+
+  // dubs: the audio language comes from the Language button, so these are one server each, not one per language
+  { group: 'dub', name: 'VidSync', id: 'tmdb',
+    url: c => qs(vidsync(c), { dubLang: langName(pref('audio')), ...(pref('subs') !== 'off' && { subtitle: langName(pref('subs')) }) }) },
+  { group: 'dub', name: 'VidStuck', id: 'tmdb',
+    url: c => qs(`https://vidstuck.cc/embed/${c.s ? `tv/${c.tmdb}/${c.s}/${c.e}` : `movie/${c.tmdb}`}`,
+      { dubLang: pref('audio'), dubType: 1 }) },
+]
+
+// VidSync: TMDB ids, and the aegis flag that gets an embedded Electron past its shield
+const vidsync = c => `https://vidsync.pro/embed/${c.s ? `tv/${c.tmdb}/${c.s}/${c.e}` : `movie/${c.tmdb}`}${AEGIS}`
+
+function qs (base, params) {
+  const q = new URLSearchParams(Object.entries(params).filter(([, v]) => v != null && v !== false))
+  return base + (q.size ? (base.includes('?') ? '&' : '?') + q : '')
+}
 
 function play (info) {
   cur = { ...cur, ...info }
@@ -255,14 +302,17 @@ function renderServers () {
   const bar = $('servers')
   bar.innerHTML = ''
   const usable = []
-  for (const group of ['sub', 'dub']) {
+  // the DUB row only means something with a dub language picked: on Native there is no dub to ask for,
+  // and the dub servers would send dubLang=native
+  const dubWanted = pref('audio') !== 'native'
+  for (const group of ['sub', ...(dubWanted ? ['dub'] : [])]) {
     const row = document.createElement('div')
     row.className = 'srow'
     row.innerHTML = `<span class="glabel">${group.toUpperCase()}</span>`
     for (const h of HOSTS.filter(h => h.group === group)) {
       const b = document.createElement('button')
       b.textContent = h.name
-      if (!(h.tmdb ? cur.tmdb : cur.imdb)) { b.disabled = true; b.title = `this title has no ${h.tmdb ? 'TMDB' : 'IMDb'} id` }
+      if (!cur[h.id]) { b.disabled = true; b.title = `this title has no ${h.id === 'tmdb' ? 'TMDB' : 'IMDb'} id` }
       else {
         b.onclick = () => {
           embed.src = h.url(cur)
@@ -275,10 +325,10 @@ function renderServers () {
     }
     bar.append(row)
   }
-  // preferred dub first; native (or no dub for this title) → the remembered sub server, then any sub server
-  const audio = pref('audio')
-  const pick = usable.find(([h]) => audio !== 'native' && h.dub === audio) || usable.find(([h]) => h.name === localStorage.host) ||
-    usable.find(([h]) => h.group === 'sub') || usable[0]
+  // a dub language is chosen → the dub servers first; native (or nothing for this title) → the remembered
+  // sub server, then any sub server
+  const pick = (dubWanted && usable.find(([h]) => h.group === 'dub')) ||
+    usable.find(([h]) => h.name === localStorage.host) || usable.find(([h]) => h.group === 'sub') || usable[0]
   if (pick) pick[1].onclick()
   else status(`${cur.name}: no server can play this (no IMDb/TMDB id)`)
 }
@@ -288,6 +338,17 @@ for (const k of ['audio', 'subs']) {
   const sel = $('pref-' + k)
   sel.value = pref(k)
   sel.onchange = () => { localStorage['pref_' + k] = sel.value; if (!$('player').hidden && cur) renderServers() }
+}
+
+// fill both selects from LANGS. Audio offers Native plus every language with a dub track;
+// subtitles offer Off plus all of them (the subtitle mesh is much wider than the dub set).
+{
+  const audio = $('pref-audio'), subs = $('pref-subs')
+  audio.append(new Option('Native (original)', 'native'))
+  for (const [code, name, , dub] of LANGS) if (dub) audio.append(new Option(name, code))
+  subs.append(new Option('Off', 'off'))
+  for (const [code, name] of LANGS) subs.append(new Option(name, code))
+  audio.value = pref('audio'); subs.value = pref('subs')
 }
 $('langbtn').onclick = () => { $('langpanel').hidden = !$('langpanel').hidden }
 

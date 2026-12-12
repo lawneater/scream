@@ -57,7 +57,9 @@ const VIDEOS = [ep(0, 1, 'Special'), ep(1, 1, 'Pilot'), ep(1, 2, 'Cat in the Bag
   await page.click('#eps .ep:nth-child(2)') // S01E02 — fresh profile: native audio, English subs → first SUB server
   await page.waitForFunction(() => document.getElementById('embed').src === 'https://vidsrc.me/embed/tv/tt0903747/1/2?ds_lang=en')
   assert.match(await ptitle(), /S01E02 · Cat in the Bag/)
-  assert.deepStrictEqual(await page.$$eval('#servers .srow', r => r.map(x => x.textContent)), ['SUBVidsrc2EmbedVidSync', 'DUBGermanEnglish'])
+  assert.deepStrictEqual(await page.$$eval('#servers .srow', r => r.map(x => x.textContent)), ['SUBVidsrcVidSync2EmbedAnyEmbedVidLink'], 'no DUB row on Native audio')
+  assert.strictEqual(await page.$$eval('#pref-audio option', o => o.length), 15, 'audio: Native + 14 dubbed languages')
+  assert.strictEqual(await page.$$eval('#pref-subs option', o => o.length), 33, 'subtitles: Off + all 32 languages')
   console.log('ok — episode plays on SUB/Vidsrc with English subs:', await src())
 
   await page.click('#next')
@@ -69,15 +71,17 @@ const VIDEOS = [ep(0, 1, 'Special'), ep(1, 1, 'Pilot'), ep(1, 2, 'Cat in the Bag
   console.log('ok — next/prev across seasons, unaired skipped')
 
   await server('2Embed') // remembered as the SUB server
-  await prefs('german', 'german') // the player switches to the German dub at once, German subs
-  assert.strictEqual(await src(), 'https://vidsync.pro/embed/tv/1396/1/1?dubLang=german&subtitle=German')
-  await prefs('english', 'off')
-  assert.strictEqual(await src(), 'https://vidsync.pro/embed/tv/1396/1/1?dubLang=english')
-  await prefs('native', 'german') // back to the remembered SUB server
+  await prefs('de', 'de') // the player switches to the German dub at once, German subs
+  assert.strictEqual(await src(), 'https://vidsync.pro/embed/tv/1396/1/1?aegis=bypass&dubLang=German&subtitle=German')
+  await prefs('en', 'off')
+  assert.strictEqual(await src(), 'https://vidsync.pro/embed/tv/1396/1/1?aegis=bypass&dubLang=English')
+  await server('VidStuck')
+  assert.strictEqual(await src(), 'https://vidstuck.cc/embed/tv/1396/1/1?dubLang=en&dubType=1')
+  await prefs('native', 'de') // back to the remembered SUB server
   assert.strictEqual(await src(), 'https://www.2embed.cc/embedtv/tt0903747&s=1&e=1')
   await server('Vidsrc')
   assert.strictEqual(await src(), 'https://vidsrc.me/embed/tv/tt0903747/1/1?ds_lang=de')
-  console.log('ok — language preferences: dub German/English, native → remembered SUB server, German subs')
+  console.log('ok — language preferences: dub (VidSync name / VidStuck code), native → remembered SUB server')
 
   await page.click('#back')
   await page.waitForSelector('#eps .ep.seen')
@@ -88,6 +92,7 @@ const VIDEOS = [ep(0, 1, 'Special'), ep(1, 1, 'Pilot'), ep(1, 2, 'Cat in the Bag
   assert.strictEqual(await page.textContent('#home .row h2'), 'Continue Watching')
   await page.click('#home .row:first-child .card')
   await page.waitForFunction(() => document.getElementById('embed').src === 'https://vidsrc.me/embed/tv/tt0903747/1/1?ds_lang=de')
+  assert.match(await src(), /ds_lang=de/, 'the remembered sub server keeps the new language')
   console.log('ok — continue watching resumes S01E01 on the remembered server:', await src())
 
   await page.fill('#q', 'breaking')
@@ -100,12 +105,19 @@ const VIDEOS = [ep(0, 1, 'Special'), ep(1, 1, 'Pilot'), ep(1, 2, 'Cat in the Bag
   await page.waitForSelector('#title .play')
   await page.click('#title .play')
   assert(await page.$eval('#next', b => b.hidden), 'no prev/next for movies')
+  await server('AnyEmbed')
+  assert.strictEqual(await src(), 'https://anyembed.xyz/embed/tmdb-movie-45745')
+  await server('VidLink')
+  assert.strictEqual(await src(), 'https://vidlink.pro/movie/45745')
   await server('VidSync')
-  assert.strictEqual(await src(), 'https://vidsync.pro/embed/movie/45745?subtitle=German')
-  await server('German')
-  assert.strictEqual(await src(), 'https://vidsync.pro/embed/movie/45745?dubLang=german&subtitle=German')
+  assert.strictEqual(await src(), 'https://vidsync.pro/embed/movie/45745?aegis=bypass&subtitle=German')
+  await prefs('de', 'de') // a dub language → the DUB row appears
+  assert.strictEqual(await src(), 'https://vidsync.pro/embed/movie/45745?aegis=bypass&dubLang=German&subtitle=German')
+  await server('VidStuck')
+  assert.strictEqual(await src(), 'https://vidstuck.cc/embed/movie/45745?dubLang=de&dubType=1')
+  await prefs('native', 'de')
   await server('Vidsrc')
-  console.log('ok — movie plays:', await src())
+  console.log('ok — movie plays on every server:', await src())
 
   // close and reopen the app on the same profile: what was watched is still there, with no network sync
   await app.close();
