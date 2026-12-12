@@ -62,7 +62,7 @@ const VIDEOS = [ep(0, 1, 'Special'), ep(1, 1, 'Pilot'), ep(1, 2, 'Cat in the Bag
   await page.click('#eps .ep:nth-child(2)') // S01E02 — fresh profile: native audio, English subs → first SUB server
   await page.waitForFunction(() => document.getElementById('embed').src === 'https://vidsrc.me/embed/tv/tt0903747/1/2?ds_lang=en')
   assert.match(await ptitle(), /S01E02 · Cat in the Bag/)
-  assert.deepStrictEqual(await page.$$eval('#servers .srow', r => r.map(x => x.textContent)), ['SUBVidsrcVidSync2EmbedAnyEmbedVidLink'], 'no DUB row on Native audio')
+  assert.deepStrictEqual(await page.$$eval('#servers .srow', r => r.map(x => x.textContent)), ['SUBVidsrcVidSync'], 'no DUB row on Native audio')
   assert.strictEqual(await page.$$eval('#pref-audio option', o => o.length), 15, 'audio: Native + 14 dubbed languages')
   assert.strictEqual(await page.$$eval('#pref-subs option', o => o.length), 33, 'subtitles: Off + all 32 languages')
   console.log('ok — episode plays on SUB/Vidsrc with English subs:', await src())
@@ -75,7 +75,7 @@ const VIDEOS = [ep(0, 1, 'Special'), ep(1, 1, 'Pilot'), ep(1, 2, 'Cat in the Bag
   assert(await page.$eval('#prev', b => b.disabled), 'no prev before S01E01')
   console.log('ok — next/prev across seasons, unaired skipped')
 
-  await server('2Embed') // remembered as the SUB server
+  await server('VidSync') // remembered as the SUB server
   await prefs('de', 'de') // the player switches to the German dub at once: WebStreamr first, its VOE page as an embed
   assert.strictEqual(await src(), 'https://voe.sx/e/abc123')
   await page.click('#servers .srow:nth-child(2) >> text="VidSync"') // the DUB row's VidSync
@@ -83,7 +83,7 @@ const VIDEOS = [ep(0, 1, 'Special'), ep(1, 1, 'Pilot'), ep(1, 2, 'Cat in the Bag
   await prefs('en', 'off')
   assert.strictEqual(await src(), 'https://vidsync.pro/embed/tv/1396/1/1?aegis=bypass&dubLang=English')
   await prefs('native', 'de') // back to the remembered SUB server
-  assert.strictEqual(await src(), 'https://www.2embed.cc/embedtv/tt0903747&s=1&e=1')
+  assert.strictEqual(await src(), 'https://vidsync.pro/embed/tv/1396/1/1?aegis=bypass&subtitle=German')
   await server('Vidsrc')
   assert.strictEqual(await src(), 'https://vidsrc.me/embed/tv/tt0903747/1/1?ds_lang=de')
   console.log('ok — language preferences: dub (WebStreamr German, VidSync), native → remembered SUB server')
@@ -110,10 +110,6 @@ const VIDEOS = [ep(0, 1, 'Special'), ep(1, 1, 'Pilot'), ep(1, 2, 'Cat in the Bag
   await page.waitForSelector('#title .play')
   await page.click('#title .play')
   assert(await page.$eval('#next', b => b.hidden), 'no prev/next for movies')
-  await server('AnyEmbed')
-  assert.strictEqual(await src(), 'https://anyembed.xyz/embed/tmdb-movie-45745')
-  await server('VidLink')
-  assert.strictEqual(await src(), 'https://vidlink.pro/movie/45745')
   await server('VidSync')
   assert.strictEqual(await src(), 'https://vidsync.pro/embed/movie/45745?aegis=bypass&subtitle=German')
   await prefs('de', 'de') // a dub language → the DUB row appears; WebStreamr has no German for this one → next DUB server

@@ -241,7 +241,7 @@ const langName = code => lang(code)?.[1] || code // VidSync takes the English na
 // Each host says which id it takes (`id: 'imdb' | 'tmdb'`) and how it reads language:
 //   audio → VidSync `dubLang` (English name); WebStreamr (German only) finds German releases
 //   subs  → VidSync `subtitle` (English name), Vidsrc `ds_lang` (ISO code)
-// A host with neither (2Embed, AnyEmbed, VidLink) plays whatever audio and subtitles it ships.
+// Kept to three servers (quality over quantity): Vidsrc and VidSync for everything, WebStreamr for German.
 //
 // Aegis Shield: VidSync's anti-bot walls an embedded Electron with "Automated Browser Detected" — its
 // bot-detect reads the Electron fingerprint, so a spoofed UA alone does not clear it. `?aegis=bypass`
@@ -258,13 +258,6 @@ const HOSTS = [
     url: c => `https://vidsrc.me/embed/${c.s ? `tv/${c.imdb}/${c.s}/${c.e}` : `movie/${c.imdb}`}${pref('subs') !== 'off' ? `?ds_lang=${pref('subs')}` : ''}` },
   { group: 'sub', name: 'VidSync', id: 'tmdb',
     url: c => qs(vidsync(c), { ...(pref('subs') !== 'off' && { subtitle: langName(pref('subs')) }) }) },
-  { group: 'sub', name: '2Embed', id: 'imdb',
-    url: c => c.s ? `https://www.2embed.cc/embedtv/${c.imdb}&s=${c.s}&e=${c.e}` : `https://www.2embed.cc/embed/${c.imdb}` },
-  { group: 'sub', name: 'AnyEmbed', id: 'tmdb',
-    url: c => `https://anyembed.xyz/embed/${c.s ? `tmdb-tv-${c.tmdb}-${c.s}-${c.e}` : `tmdb-movie-${c.tmdb}`}` },
-  { group: 'sub', name: 'VidLink', id: 'tmdb',
-    url: c => `https://vidlink.pro/${c.s ? `tv/${c.tmdb}/${c.s}/${c.e}` : `movie/${c.tmdb}`}` },
-
   // dubs: the audio language comes from the Language button, so these are one server each, not one per language
   // WebStreamr: German only, and it looks the title up first (async url, null when it has no German stream)
   { group: 'dub', name: 'WebStreamr', id: 'imdb', lang: 'de', url: germanEmbed },
