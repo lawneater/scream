@@ -4,10 +4,12 @@ const os = require('os'), path = require('path'), fs = require('fs')
 const assert = require('assert')
 
 const P = 'data:image/gif;base64,R0lGODlhAQABAAAAACw='
+const BG = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7' // a real 1px gif
 const MOVIE = { id: 'tt1727824', type: 'movie', name: 'Sintel', poster: P, releaseInfo: '2010' }
 const SHOW = { id: 'tt0903747', type: 'series', name: 'Breaking Bad', poster: P, releaseInfo: '2008–2013' }
 const ep = (season, episode, name) => ({ season, episode, name, released: '2008-01-20T00:00:00.000Z', thumbnail: P, overview: name })
-const VIDEOS = [ep(0, 1, 'Special'), ep(1, 1, 'Pilot'), ep(1, 2, 'Cat in the Bag'), ep(2, 1, 'Seven Thirty-Seven'),
+const VIDEOS = [ep(0, 1, 'Special'), ep(1, 1, 'Pilot'), ep(1, 2, 'Cat in the Bag'),
+  { ...ep(2, 1, 'Seven Thirty-Seven'), thumbnail: 'https://v3-cinemeta.strem.io/still-404.jpg' }, // still the server doesn't have
   { ...ep(2, 2, 'Unaired'), released: '2999-01-01T00:00:00.000Z' }]
 
 ;(async () => {
@@ -16,18 +18,19 @@ const VIDEOS = [ep(0, 1, 'Special'), ep(1, 1, 'Pilot'), ep(1, 2, 'Cat in the Bag
   const app = await _electron.launch({ args: [`--user-data-dir=${profile}`, '.'] })
   const page = await app.firstWindow()
   // mock at Electron's network layer: Playwright's page.route fakes come back as status 0 to a file:// page
-  await app.evaluate(({ protocol, net }, { MOVIE, SHOW, VIDEOS }) => {
+  await app.evaluate(({ protocol, net }, { MOVIE, SHOW, VIDEOS, BG }) => {
     protocol.handle('https', req => {
       const u = decodeURIComponent(req.url)
       if (!u.includes('v3-cinemeta.strem.io')) return net.fetch(req, { bypassCustomProtocolHandlers: true })
+      if (u.endsWith('still-404.jpg')) return new Response('', { status: 404 })
       let json
-      if (u.includes('/meta/series/')) json = { meta: { ...SHOW, description: 'chemistry', genres: ['Crime'], imdbRating: '9.5', videos: VIDEOS } }
+      if (u.includes('/meta/series/')) json = { meta: { ...SHOW, description: 'chemistry', genres: ['Crime'], imdbRating: '9.5', background: BG, videos: VIDEOS } }
       else if (u.includes('/meta/movie/')) json = { meta: { ...MOVIE, description: 'dragon', genres: ['Animation'] } }
-      else if (u.includes('search=')) json = { metas: u.includes('/movie/') ? [MOVIE] : [SHOW] }
+      else if (u.includes('search=')) json = { metas: u.includes('/movie/') ? [MOVIE, { ...MOVIE, id: 'tt0000002', name: 'Sintel 2' }] : [SHOW] }
       else json = { metas: [u.includes('/series/') ? SHOW : MOVIE] }
       return new Response(JSON.stringify(json), { headers: { 'content-type': 'application/json', 'access-control-allow-origin': '*' } })
     })
-  }, { MOVIE, SHOW, VIDEOS })
+  }, { MOVIE, SHOW, VIDEOS, BG })
   const ptitle = () => page.textContent('#ptitle')
   const src = () => page.$eval('#embed', e => e.src)
 
@@ -39,6 +42,10 @@ const VIDEOS = [ep(0, 1, 'Special'), ep(1, 1, 'Pilot'), ep(1, 2, 'Cat in the Bag
   await page.click('#home .row:nth-child(2) .card') // Popular Series
   await page.waitForSelector('#eps .ep')
   assert.strictEqual(await page.$$eval('#title select option', o => o.length), 2, 'specials dropped')
+  await page.selectOption('#title select', '2')
+  await page.waitForFunction(bg => { const i = document.querySelector('#eps .ep img'); return i && i.src === bg && i.naturalWidth > 0 }, BG)
+  console.log('ok — missing still (404) falls back to the show backdrop')
+  await page.selectOption('#title select', '1')
   await page.click('#eps .ep:nth-child(2)') // S01E02
   await page.waitForFunction(() => document.getElementById('embed').src.endsWith('/tv/tt0903747/1/2'))
   assert.match(await ptitle(), /S01E02 · Cat in the Bag/)
@@ -66,8 +73,9 @@ const VIDEOS = [ep(0, 1, 'Special'), ep(1, 1, 'Pilot'), ep(1, 2, 'Cat in the Bag
 
   await page.fill('#q', 'breaking')
   await page.click('#search')
-  await page.waitForSelector('#results .card:nth-child(2)')
-  console.log('ok — search: movies + series')
+  await page.waitForSelector('#results .card:nth-child(3)')
+  assert.deepStrictEqual(await page.$$eval('#results .cap', c => c.map(x => x.firstChild.textContent)), ['Sintel', 'Breaking Bad', 'Sintel 2'])
+  console.log('ok — search: movies and series alternate')
 
   await page.click('#results .card:nth-child(1)')
   await page.waitForSelector('#title .play')

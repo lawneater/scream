@@ -93,7 +93,9 @@ async function doSearch () {
   status('Searching…')
   try {
     const [movies, series] = await Promise.all(['movie', 'series'].map(t => cm(`catalog/${t}/top/search=${encodeURIComponent(q)}`)))
-    const items = [...movies.metas, ...series.metas].filter(m => m.poster)
+    // each list is best-match first and has no popularity data to rank on, so alternate them: top movie, top series, ...
+    const n = Math.max(movies.metas.length, series.metas.length)
+    const items = Array.from({ length: n }, (_, i) => [movies.metas[i], series.metas[i]]).flat().filter(m => m?.poster)
     $('results').innerHTML = ''
     const h = document.createElement('h2')
     h.textContent = `Results for “${q}”`
@@ -119,7 +121,7 @@ async function openTitle (type, id) {
     const eps = (t.videos || [])
       .filter(v => v.season > 0 && (!v.released || new Date(v.released) <= Date.now()))
       .sort((a, b) => a.season - b.season || a.episode - b.episode)
-    cur = { type, imdb: id, name: `${t.name} (${year})`, poster: t.poster, eps }
+    cur = { type, imdb: id, name: `${t.name} (${year})`, poster: t.poster, background: t.background, eps }
 
     const head = document.createElement('div')
     head.className = 'detail'
@@ -185,7 +187,7 @@ function renderEps (season) {
     const el = document.createElement('div')
     el.className = 'ep' + (seen.has(`${cur.imdb}:${ep.season}:${ep.episode}`) ? ' seen' : '')
     el.innerHTML = `
-      ${ep.thumbnail ? `<img loading="lazy" src="${ep.thumbnail}" onerror="this.className='still';this.removeAttribute('src')">` : '<div class="still"></div>'}
+      <img loading="lazy" alt="">
       <div class="epmeta">
         <b></b>
         <span class="muted">${ep.released ? ep.released.slice(0, 10) : ''}</span>
@@ -193,6 +195,11 @@ function renderEps (season) {
       </div>`
     el.querySelector('b').textContent = `${ep.episode}. ${ep.name || ''}`
     el.querySelector('p').textContent = ep.overview || ep.description || ''
+    // many shows have no stills for later seasons (missing or 404): fall back to the show's backdrop, then a blank box
+    const img = el.querySelector('img'), srcs = [ep.thumbnail, cur.background].filter(Boolean)
+    const nextSrc = () => srcs.length ? (img.src = srcs.shift()) : img.replaceWith(Object.assign(document.createElement('div'), { className: 'still' }))
+    img.onerror = nextSrc
+    nextSrc()
     el.onclick = () => play({ s: season, e: ep.episode })
     list.append(el)
   }
