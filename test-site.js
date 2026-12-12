@@ -82,13 +82,11 @@ const VIDEOS = [ep(0, 1, 'Special'), ep(1, 1, 'Pilot'), ep(1, 2, 'Cat in the Bag
   assert.strictEqual(await src(), 'https://vidsync.pro/embed/tv/1396/1/1?aegis=bypass&dubLang=German&subtitle=German')
   await prefs('en', 'off')
   assert.strictEqual(await src(), 'https://vidsync.pro/embed/tv/1396/1/1?aegis=bypass&dubLang=English')
-  await server('VidStuck')
-  assert.strictEqual(await src(), 'https://vidstuck.cc/embed/tv/1396/1/1?dubLang=en&dubType=1')
   await prefs('native', 'de') // back to the remembered SUB server
   assert.strictEqual(await src(), 'https://www.2embed.cc/embedtv/tt0903747&s=1&e=1')
   await server('Vidsrc')
   assert.strictEqual(await src(), 'https://vidsrc.me/embed/tv/tt0903747/1/1?ds_lang=de')
-  console.log('ok — language preferences: dub (VidSync name / VidStuck code), native → remembered SUB server')
+  console.log('ok — language preferences: dub (WebStreamr German, VidSync), native → remembered SUB server')
 
   await page.click('#back')
   await page.waitForSelector('#eps .ep.seen')
@@ -121,8 +119,6 @@ const VIDEOS = [ep(0, 1, 'Special'), ep(1, 1, 'Pilot'), ep(1, 2, 'Cat in the Bag
   await prefs('de', 'de') // a dub language → the DUB row appears; WebStreamr has no German for this one → next DUB server
   assert.strictEqual(await src(), 'https://vidsync.pro/embed/movie/45745?aegis=bypass&dubLang=German&subtitle=German')
   assert(await page.locator('#servers button', { hasText: 'WebStreamr' }).isDisabled(), 'WebStreamr marked empty')
-  await server('VidStuck')
-  assert.strictEqual(await src(), 'https://vidstuck.cc/embed/movie/45745?dubLang=de&dubType=1')
   await prefs('native', 'de')
   await server('Vidsrc')
   console.log('ok — movie plays on every server:', await src())

@@ -219,7 +219,7 @@ const PREF_DEFAULT = { audio: 'native', subs: 'en' }
 const pref = k => localStorage['pref_' + k] || PREF_DEFAULT[k]
 
 // Languages. `iso` is what every provider wants (ISO 639-1); `name` is VidSync's own display name, which its
-// normalizer also accepts; `dub` marks the 21 VidSync actually has a dub track for (VidStuck's set is similar).
+// normalizer also accepts; `dub` marks the 21 VidSync actually has a dub track for.
 // Subtitles are a much wider mesh (VidSync claims 190+), so a language can be subbable without being dubbable.
 const LANGS = [
   ['de', 'German', 'Deutsch', 1], ['en', 'English', 'English', 1], ['es', 'Spanish', 'Español', 1],
@@ -239,7 +239,7 @@ const langName = code => lang(code)?.[1] || code // VidSync takes the English na
 
 // ---------- embed hosts ----------
 // Each host says which id it takes (`id: 'imdb' | 'tmdb'`) and how it reads language:
-//   audio → VidSync `dubLang` (English name), VidStuck `dubLang` (ISO code) + `dubType=1`
+//   audio → VidSync `dubLang` (English name); WebStreamr (German only) finds German releases
 //   subs  → VidSync `subtitle` (English name), Vidsrc `ds_lang` (ISO code)
 // A host with neither (2Embed, AnyEmbed, VidLink) plays whatever audio and subtitles it ships.
 //
@@ -248,7 +248,7 @@ const langName = code => lang(code)?.[1] || code // VidSync takes the English na
 // (read from VidSync's own bundle) makes the player set `sessionStorage.vs_aegis_bypass` and skip the
 // check; the flag is sticky, so one bypassed load unlocks the host for the rest of the app session.
 // shortcut: the bypass is a query flag in shipped client JS — if a VidSync redeploy drops it, the dub
-// servers wall again and VidStuck is the only dub source left.
+// servers wall again and WebStreamr (German) is the only dub source left.
 // appended to the embed path, not passed through qs(): it is a valueless flag and URLSearchParams
 // would percent-encode the `=` in the key
 const AEGIS = '?aegis=bypass'
@@ -270,9 +270,6 @@ const HOSTS = [
   { group: 'dub', name: 'WebStreamr', id: 'imdb', lang: 'de', url: germanEmbed },
   { group: 'dub', name: 'VidSync', id: 'tmdb',
     url: c => qs(vidsync(c), { dubLang: langName(pref('audio')), ...(pref('subs') !== 'off' && { subtitle: langName(pref('subs')) }) }) },
-  { group: 'dub', name: 'VidStuck', id: 'tmdb',
-    url: c => qs(`https://vidstuck.cc/embed/${c.s ? `tv/${c.tmdb}/${c.s}/${c.e}` : `movie/${c.tmdb}`}`,
-      { dubLang: pref('audio'), dubType: 1 }) },
 ]
 
 // VidSync: TMDB ids, and the aegis flag that gets an embedded Electron past its shield
