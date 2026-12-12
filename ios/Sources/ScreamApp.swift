@@ -24,6 +24,12 @@ struct WebView: UIViewRepresentable {
         config.allowsInlineMediaPlayback = true          // play inside the page, not straight to fullscreen
         config.mediaTypesRequiringUserActionForPlayback = []
         config.preferences.isElementFullscreenEnabled = true // the embed players' own fullscreen buttons
+        let dir = Bundle.main.resourceURL!.appendingPathComponent("Web")
+        // drop the ad cues from subtitles the embed players download: subfilter.js in every frame, before the player's own scripts
+        if let filter = try? String(contentsOf: dir.appendingPathComponent("subfilter.js"), encoding: .utf8) {
+            config.userContentController.addUserScript(WKUserScript(source: filter + ";patchSubtitleDownloads()",
+                                                                    injectionTime: .atDocumentStart, forMainFrameOnly: false))
+        }
         let web = WKWebView(frame: .zero, configuration: config)
         web.uiDelegate = context.coordinator
         web.navigationDelegate = context.coordinator
@@ -31,7 +37,6 @@ struct WebView: UIViewRepresentable {
         web.backgroundColor = UIColor(red: 0x0b / 255, green: 0x0d / 255, blue: 0x10 / 255, alpha: 1)
         web.scrollView.contentInsetAdjustmentBehavior = .never // the page pads itself with env(safe-area-inset-*)
 
-        let dir = Bundle.main.resourceURL!.appendingPathComponent("Web")
         let load = { web.loadFileURL(dir.appendingPathComponent("index.html"), allowingReadAccessTo: dir) }
         // rules must be in place before the first embed loads; load the page either way if they fail to compile
         if let json = try? String(contentsOf: dir.appendingPathComponent("ad-rules.json"), encoding: .utf8) {

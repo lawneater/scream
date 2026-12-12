@@ -15,7 +15,7 @@ Or double-click `Scream.lnk` on the desktop — same thing without a terminal. I
 
 - **Catalogue** — [Cinemeta](https://v3-cinemeta.strem.io) (Stremio's public IMDb catalogue, no key): rows for popular movies/series + genres, search across movies and series
 - **Title page** — backdrop, poster, rating, genres, plot; series: season picker + episodes with thumbnails, ✓ on watched ones, "Continue SxxEyy"
-- **Streams** — embed player with a host switcher (Vidsrc, Vidsrc.net, Vidsrc.me, 2Embed, VidSync (DE)); the last host you picked is tried first. VidSync takes TMDB ids and asks for German audio (`dubLang=german`), falling back to the original when a title has no German track
+- **Streams** — embed player with SUB servers (original audio + subtitles: Vidsrc, 2Embed, VidSync) and DUB servers (German, English: VidSync `dubLang`, original audio when a title has no dub). The 🌐 Language button sets preferred audio (German / English / Native) and subtitles (German / English / Off), stored on the device; the preferred dub plays first, Native plays the SUB server you used last. Ad lines in the players' subtitles are removed (`subfilter.js`, injected into every player frame)
 - **Player** — Prev/Next episode (crosses seasons, skips unaired), episode name in the bar, Continue Watching row on home (localStorage)
 - **P2P** (desktop only) — magnet streaming (DHT + trackers + WebRTC peers): subtitle file/URL/mirror list, in-file audio tracks + synced external audio
 
@@ -32,7 +32,7 @@ Ad protection matches the desktop: `ad-rules.json` (WebKit content-blocker forma
 - `node test-engine.js [magnet]` — P2P engine + swarm + server URL
 - `node test-metadata.js` — magnet metadata exchange over loopback
 - `node test-adrules.js` — ad rules block the seen popunder tags, spare the players' scripts, stay WebKit-compilable
-- `node test-subs.js` — subtitle ad cues dropped, cue spacing kept
+- `node test-subs.js` — subtitle ad cues dropped, cue spacing kept; the injected copy filters fetch and XHR downloads
 
 Legal test torrent: Sintel (Blender Foundation).
 

@@ -8,6 +8,23 @@
     <span id="logo" title="home">SCREAM</span>
     <input id="q" placeholder="search movies & tv">
     <button id="search">Search</button>
+    <button id="langbtn" title="language preferences">🌐<span> Language</span></button>
+    <div id="langpanel" hidden>
+      <label>Audio
+        <select id="pref-audio">
+          <option value="german">German (dub)</option>
+          <option value="english">English (dub)</option>
+          <option value="native">Native (original)</option>
+        </select>
+      </label>
+      <label>Subtitles
+        <select id="pref-subs">
+          <option value="german">German</option>
+          <option value="english">English</option>
+          <option value="off">Off</option>
+        </select>
+      </label>
+    </div>
   </header>
 
   <main>
@@ -52,5 +69,6 @@
   </main>
 
   <div id="status"></div>
+  <script src="subfilter.js"></script>
   <script src="renderer.js"></script>
 </body>

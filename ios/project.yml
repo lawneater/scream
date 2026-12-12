@@ -8,7 +8,7 @@ targets:
     platform: iOS
     sources:
       - path: Sources
-      - path: Web            # index.html, renderer.js, styles.css, ad-rules.json, copied from the repo root by the build workflow
+      - path: Web            # index.html, renderer.js, subfilter.js, styles.css, ad-rules.json, copied from the repo root by the build workflow
         type: folder
         buildPhase: resources
     info:

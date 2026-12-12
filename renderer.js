@@ -212,13 +212,26 @@ function renderEps (season) {
 
 // ---------- player: embed hosts + P2P ----------
 // free embed providers, like the mirror sites use; all take IMDb ids now (Vidsrc.me's TMDB route dropped with the TMDB layer)
+// language preferences (Language button): audio German / English / native, subtitles German / English / off
+const PREF_DEFAULT = { audio: 'native', subs: 'english' }
+const pref = k => localStorage['pref_' + k] || PREF_DEFAULT[k]
+const SUBLANG = { german: { ds: 'de', vs: 'German' }, english: { ds: 'en', vs: 'English' }, off: {} }
+
+// VidSync takes TMDB ids; dubLang asks for that audio track and plays the original when a title has none
+const vidsync = dub => c => {
+  const q = new URLSearchParams()
+  if (dub) q.set('dubLang', dub)
+  if (SUBLANG[pref('subs')].vs) q.set('subtitle', SUBLANG[pref('subs')].vs)
+  return `https://vidsync.pro/embed/${c.s ? `tv/${c.tmdb}/${c.s}/${c.e}` : `movie/${c.tmdb}`}${q.size ? '?' + q : ''}`
+}
+// SUB = original audio + subtitles, DUB = dubbed audio. vidsrc.me (not .to: a query string makes vidsrc.to lose the id)
+// takes ds_lang for the subtitle language; vidsrc.net is gone (parked domain); 2Embed takes no language
 const HOSTS = [
-  { name: 'Vidsrc', url: c => c.s ? `https://vidsrc.to/embed/tv/${c.imdb}/${c.s}/${c.e}` : `https://vidsrc.to/embed/movie/${c.imdb}` },
-  { name: 'Vidsrc.net', url: c => c.s ? `https://vidsrc.net/embed/tv/${c.imdb}/${c.s}/${c.e}` : `https://vidsrc.net/embed/movie/${c.imdb}` },
-  { name: 'Vidsrc.me', url: c => `https://vidsrc.me/embed/${c.s ? 'tv' : 'movie'}/${c.imdb}${c.s ? `/${c.s}/${c.e}` : ''}` },
-  { name: '2Embed', url: c => c.s ? `https://www.2embed.cc/embedtv/${c.imdb}&s=${c.s}&e=${c.e}` : `https://www.2embed.cc/embed/${c.imdb}` },
-  // takes TMDB ids; asks for German audio, plays the original when a title has no German track (its audio menu switches)
-  { name: 'VidSync (DE)', tmdb: true, url: c => `https://vidsync.pro/embed/${c.s ? `tv/${c.tmdb}/${c.s}/${c.e}` : `movie/${c.tmdb}`}?dubLang=german` },
+  { group: 'sub', name: 'Vidsrc', url: c => `https://vidsrc.me/embed/${c.s ? `tv/${c.imdb}/${c.s}/${c.e}` : `movie/${c.imdb}`}${SUBLANG[pref('subs')].ds ? `?ds_lang=${SUBLANG[pref('subs')].ds}` : ''}` },
+  { group: 'sub', name: '2Embed', url: c => c.s ? `https://www.2embed.cc/embedtv/${c.imdb}&s=${c.s}&e=${c.e}` : `https://www.2embed.cc/embed/${c.imdb}` },
+  { group: 'sub', name: 'VidSync', tmdb: true, url: vidsync() },
+  { group: 'dub', dub: 'german', name: 'German', tmdb: true, url: vidsync('german') },
+  { group: 'dub', dub: 'english', name: 'English', tmdb: true, url: vidsync('english') },
 ]
 
 function play (info) {
@@ -241,24 +254,42 @@ function play (info) {
 function renderServers () {
   const bar = $('servers')
   bar.innerHTML = ''
-  let first
-  for (const h of HOSTS) {
-    const b = document.createElement('button')
-    b.textContent = h.name
-    if (!(h.tmdb ? cur.tmdb : cur.imdb)) { b.disabled = true; b.title = `this title has no ${h.tmdb ? 'TMDB' : 'IMDb'} id` }
-    else {
-      b.onclick = () => {
-        embed.src = h.url(cur)
-        localStorage.host = h.name // the host that worked last time is tried first next time
-        for (const x of bar.children) x.classList.toggle('on', x === b)
+  const usable = []
+  for (const group of ['sub', 'dub']) {
+    const row = document.createElement('div')
+    row.className = 'srow'
+    row.innerHTML = `<span class="glabel">${group.toUpperCase()}</span>`
+    for (const h of HOSTS.filter(h => h.group === group)) {
+      const b = document.createElement('button')
+      b.textContent = h.name
+      if (!(h.tmdb ? cur.tmdb : cur.imdb)) { b.disabled = true; b.title = `this title has no ${h.tmdb ? 'TMDB' : 'IMDb'} id` }
+      else {
+        b.onclick = () => {
+          embed.src = h.url(cur)
+          if (h.group === 'sub') localStorage.host = h.name // the sub server that worked last time is tried first next time
+          for (const x of bar.querySelectorAll('button')) x.classList.toggle('on', x === b)
+        }
+        usable.push([h, b])
       }
-      if (!first || h.name === localStorage.host) first = b
+      row.append(b)
     }
-    bar.append(b)
+    bar.append(row)
   }
-  if (first) first.onclick()
-  else status(`${cur.name}: no host can resolve this (no IMDb id)`)
+  // preferred dub first; native (or no dub for this title) → the remembered sub server, then any sub server
+  const audio = pref('audio')
+  const pick = usable.find(([h]) => audio !== 'native' && h.dub === audio) || usable.find(([h]) => h.name === localStorage.host) ||
+    usable.find(([h]) => h.group === 'sub') || usable[0]
+  if (pick) pick[1].onclick()
+  else status(`${cur.name}: no server can play this (no IMDb/TMDB id)`)
 }
+
+// Language button: preferences apply at once (the player reloads on the preferred server)
+for (const k of ['audio', 'subs']) {
+  const sel = $('pref-' + k)
+  sel.value = pref(k)
+  sel.onchange = () => { localStorage['pref_' + k] = sel.value; if (!$('player').hidden && cur) renderServers() }
+}
+$('langbtn').onclick = () => { $('langpanel').hidden = !$('langpanel').hidden }
 
 function setSource (src) {
   $('tab-embed').classList.toggle('on', src === 'embed')
@@ -316,13 +347,6 @@ async function loadSubUrls (urls) {
 }
 $('subload').onclick = () => loadSubUrls([$('suburl').value])
 $('mirrorload').onclick = () => loadSubUrls($('mirrors').value.split('\n'))
-
-// mirror subs ship whole ad cues (provider credits, "become VIP member", bare URLs): drop every cue that has an ad line.
-// Cues are blank-line separated blocks, and the blank lines must survive or the cues run together
-const AD_LINE = /^\s*(https?:\/\/|www\.)\S+\s*$|subtitles?\s+(by|downloaded|provided)|downloaded\s+from|ads?\s+by|ad-?transfer|subsplash|divxstage|opensubtitles|vip\s+member|remove\s+all\s+ads/i
-function stripAds (text) {
-  return text.replace(/\r/g, '').split(/\n\s*\n/).filter(cue => !cue.split('\n').some(l => AD_LINE.test(l))).join('\n\n')
-}
 
 function addSub (text, label) {
   // drop ad cues, then SRT -> VTT: dots instead of commas in timestamps, plus the WEBVTT header

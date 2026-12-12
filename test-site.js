@@ -51,24 +51,34 @@ const VIDEOS = [ep(0, 1, 'Special'), ep(1, 1, 'Pilot'), ep(1, 2, 'Cat in the Bag
   await page.waitForFunction(bg => { const i = document.querySelector('#eps .ep img'); return i && i.src === bg && i.naturalWidth > 0 }, BG)
   console.log('ok — missing still (404) falls back to the show backdrop')
   await page.selectOption('#title select', '1')
-  await page.click('#eps .ep:nth-child(2)') // S01E02
-  await page.waitForFunction(() => document.getElementById('embed').src.endsWith('/tv/tt0903747/1/2'))
+  const server = name => page.click(`#servers >> text="${name}"`)
+  const prefs = async (audio, subs) => { await page.click('#langbtn'); await page.selectOption('#pref-audio', audio); await page.selectOption('#pref-subs', subs); await page.click('#langbtn') }
+
+  await page.click('#eps .ep:nth-child(2)') // S01E02 — fresh profile: native audio, English subs → first SUB server
+  await page.waitForFunction(() => document.getElementById('embed').src === 'https://vidsrc.me/embed/tv/tt0903747/1/2?ds_lang=en')
   assert.match(await ptitle(), /S01E02 · Cat in the Bag/)
-  console.log('ok — episode plays:', await src())
+  assert.deepStrictEqual(await page.$$eval('#servers .srow', r => r.map(x => x.textContent)), ['SUBVidsrc2EmbedVidSync', 'DUBGermanEnglish'])
+  console.log('ok — episode plays on SUB/Vidsrc with English subs:', await src())
 
   await page.click('#next')
-  await page.waitForFunction(() => document.getElementById('embed').src.endsWith('/2/1'))
+  await page.waitForFunction(() => document.getElementById('embed').src.endsWith('/2/1?ds_lang=en'))
   assert(await page.$eval('#next', b => b.disabled), 'no next: S02E02 has not aired')
   await page.click('#prev'); await page.click('#prev')
   assert.match(await ptitle(), /S01E01/)
   assert(await page.$eval('#prev', b => b.disabled), 'no prev before S01E01')
   console.log('ok — next/prev across seasons, unaired skipped')
 
-  await page.click('#servers button:nth-child(5)') // VidSync (DE): TMDB id, German first
-  assert.strictEqual(await src(), 'https://vidsync.pro/embed/tv/1396/1/1?dubLang=german')
-  console.log('ok — VidSync (DE):', await src())
+  await server('2Embed') // remembered as the SUB server
+  await prefs('german', 'german') // the player switches to the German dub at once, German subs
+  assert.strictEqual(await src(), 'https://vidsync.pro/embed/tv/1396/1/1?dubLang=german&subtitle=German')
+  await prefs('english', 'off')
+  assert.strictEqual(await src(), 'https://vidsync.pro/embed/tv/1396/1/1?dubLang=english')
+  await prefs('native', 'german') // back to the remembered SUB server
+  assert.strictEqual(await src(), 'https://www.2embed.cc/embedtv/tt0903747&s=1&e=1')
+  await server('Vidsrc')
+  assert.strictEqual(await src(), 'https://vidsrc.me/embed/tv/tt0903747/1/1?ds_lang=de')
+  console.log('ok — language preferences: dub German/English, native → remembered SUB server, German subs')
 
-  await page.click('#servers button:nth-child(3)') // Vidsrc.me — remembered
   await page.click('#back')
   await page.waitForSelector('#eps .ep.seen')
   assert.strictEqual(await page.$$eval('#eps .ep.seen', e => e.length), 2, 'S01E01 + S01E02 marked watched')
@@ -77,8 +87,8 @@ const VIDEOS = [ep(0, 1, 'Special'), ep(1, 1, 'Pilot'), ep(1, 2, 'Cat in the Bag
   await page.waitForSelector('#home .row .card')
   assert.strictEqual(await page.textContent('#home .row h2'), 'Continue Watching')
   await page.click('#home .row:first-child .card')
-  await page.waitForFunction(() => document.getElementById('embed').src.includes('vidsrc.me/embed/tv/tt0903747/1/1'))
-  console.log('ok — continue watching resumes S01E01 on the remembered host:', await src())
+  await page.waitForFunction(() => document.getElementById('embed').src === 'https://vidsrc.me/embed/tv/tt0903747/1/1?ds_lang=de')
+  console.log('ok — continue watching resumes S01E01 on the remembered server:', await src())
 
   await page.fill('#q', 'breaking')
   await page.click('#search')
@@ -90,9 +100,11 @@ const VIDEOS = [ep(0, 1, 'Special'), ep(1, 1, 'Pilot'), ep(1, 2, 'Cat in the Bag
   await page.waitForSelector('#title .play')
   await page.click('#title .play')
   assert(await page.$eval('#next', b => b.hidden), 'no prev/next for movies')
-  await page.click('#servers button:nth-child(5)')
-  assert.strictEqual(await src(), 'https://vidsync.pro/embed/movie/45745?dubLang=german')
-  await page.click('#servers button:nth-child(3)')
+  await server('VidSync')
+  assert.strictEqual(await src(), 'https://vidsync.pro/embed/movie/45745?subtitle=German')
+  await server('German')
+  assert.strictEqual(await src(), 'https://vidsync.pro/embed/movie/45745?dubLang=german&subtitle=German')
+  await server('Vidsrc')
   console.log('ok — movie plays:', await src())
 
   // close and reopen the app on the same profile: what was watched is still there, with no network sync

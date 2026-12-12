@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, session } = require('electron')
+const { app, BrowserWindow, ipcMain, session, webFrameMain } = require('electron')
 const path = require('path')
 
 // exposes video.audioTracks so dual-audio files can switch language (off by default in Chromium)
@@ -48,7 +48,16 @@ function createWindow () {
     icon: path.join(__dirname, 'icon.ico'),
     webPreferences: { preload: path.join(__dirname, 'preload.js') }
   })
+  filterSubtitles(win.webContents)
   win.loadFile('index.html')
+}
+
+// The embed players' subtitle files (OpenSubtitles) open with ad cues: every frame (embeds included) gets subfilter.js,
+// which filters subtitle text as the player downloads it (same filter as the P2P subs; the iPhone app injects it too)
+const SUB_PATCH = require('fs').readFileSync(path.join(__dirname, 'subfilter.js'), 'utf8') + ';patchSubtitleDownloads()'
+function filterSubtitles (wc) {
+  // shortcut: injected after each frame loads, so a player that fetches subtitles during page load keeps their ads; move to a preload if one does
+  wc.on('did-frame-finish-load', (_, isMain, pid, rid) => { if (!isMain) webFrameMain.fromId(pid, rid)?.executeJavaScript(SUB_PATCH).catch(() => {}) })
 }
 
 // kill every window.open / target=_blank, including from embed iframes (ad popups). Not 'deny': ad scripts keep a

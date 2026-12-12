@@ -24,6 +24,7 @@ body {
 }
 
 header {
+  position: relative;
   display: flex;
   gap: 8px;
   align-items: center;
@@ -252,8 +253,8 @@ button.play:hover { filter: brightness(1.15); }
 
 #servers {
   display: flex;
+  flex-direction: column;
   gap: 6px;
-  flex-wrap: wrap;
   padding: 8px 14px;
   background: var(--panel);
   border-top: 1px solid var(--line);
@@ -278,12 +279,33 @@ button.play:hover { filter: brightness(1.15); }
   font-size: 12px;
   min-height: 18px;
 }
+/* ---------- server rows + language panel ---------- */
+.srow { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.glabel { width: 36px; font-size: 11px; font-weight: 700; letter-spacing: 1px; color: var(--muted); }
+
+#langpanel {
+  position: absolute;
+  right: 14px;
+  top: calc(100% + 4px);
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .5);
+}
+#langpanel label { display: flex; justify-content: space-between; align-items: center; gap: 14px; }
+
 /* ---------- phone (iPhone app) ---------- */
 body { height: 100dvh; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
 
 @media (max-width: 700px) {
   header { flex-wrap: wrap; padding: 8px 10px; }
   #q { min-width: 0; }
+  #langbtn span { display: none; } /* just the globe on a phone */
   input, button, select { font-size: 16px; } /* under 16px, iOS zooms the page on focus */
   .card, .card img, .card .ph { width: 110px; }
   .card img, .card .ph { height: 165px; }
