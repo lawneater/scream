@@ -23,6 +23,11 @@ const VIDEOS = [ep(0, 1, 'Special'), ep(1, 1, 'Pilot'), ep(1, 2, 'Cat in the Bag
     await app.evaluate(({ protocol, net }, { MOVIE, SHOW, VIDEOS, BG }) => {
       protocol.handle('https', req => {
         const u = decodeURIComponent(req.url)
+        // WebStreamr: German VOE link for Breaking Bad S1E1, nothing for anything else
+        if (u.includes('baby-beamup.club')) {
+          const streams = u.includes('tt0903747:1:1.json') ? [{ name: 'WebStreamrMBG 🇩🇪 ⚠️ external', externalUrl: 'https://voe.sx/abc123' }] : []
+          return new Response(JSON.stringify({ streams }), { headers: { 'content-type': 'application/json', 'access-control-allow-origin': '*' } })
+        }
         if (!u.includes('v3-cinemeta.strem.io')) return net.fetch(req, { bypassCustomProtocolHandlers: true })
         if (u.endsWith('still-404.jpg')) return new Response('', { status: 404 })
         let json
@@ -38,7 +43,7 @@ const VIDEOS = [ep(0, 1, 'Special'), ep(1, 1, 'Pilot'), ep(1, 2, 'Cat in the Bag
   }
   let { app, page } = await start()
   const ptitle = () => page.textContent('#ptitle')
-  const src = () => page.$eval('#embed', e => e.src)
+  const src = async () => { await page.waitForFunction(() => document.getElementById('embed').src !== 'about:blank'); return page.$eval('#embed', e => e.src) }
 
   await page.waitForSelector('#home .row .card')
   assert.strictEqual(await page.$$eval('#home .row h2', h => h.map(x => x.textContent)).then(t => t[0]), 'Popular Movies')
@@ -71,7 +76,9 @@ const VIDEOS = [ep(0, 1, 'Special'), ep(1, 1, 'Pilot'), ep(1, 2, 'Cat in the Bag
   console.log('ok — next/prev across seasons, unaired skipped')
 
   await server('2Embed') // remembered as the SUB server
-  await prefs('de', 'de') // the player switches to the German dub at once, German subs
+  await prefs('de', 'de') // the player switches to the German dub at once: WebStreamr first, its VOE page as an embed
+  assert.strictEqual(await src(), 'https://voe.sx/e/abc123')
+  await page.click('#servers .srow:nth-child(2) >> text="VidSync"') // the DUB row's VidSync
   assert.strictEqual(await src(), 'https://vidsync.pro/embed/tv/1396/1/1?aegis=bypass&dubLang=German&subtitle=German')
   await prefs('en', 'off')
   assert.strictEqual(await src(), 'https://vidsync.pro/embed/tv/1396/1/1?aegis=bypass&dubLang=English')
@@ -111,8 +118,9 @@ const VIDEOS = [ep(0, 1, 'Special'), ep(1, 1, 'Pilot'), ep(1, 2, 'Cat in the Bag
   assert.strictEqual(await src(), 'https://vidlink.pro/movie/45745')
   await server('VidSync')
   assert.strictEqual(await src(), 'https://vidsync.pro/embed/movie/45745?aegis=bypass&subtitle=German')
-  await prefs('de', 'de') // a dub language → the DUB row appears
+  await prefs('de', 'de') // a dub language → the DUB row appears; WebStreamr has no German for this one → next DUB server
   assert.strictEqual(await src(), 'https://vidsync.pro/embed/movie/45745?aegis=bypass&dubLang=German&subtitle=German')
+  assert(await page.locator('#servers button', { hasText: 'WebStreamr' }).isDisabled(), 'WebStreamr marked empty')
   await server('VidStuck')
   assert.strictEqual(await src(), 'https://vidstuck.cc/embed/movie/45745?dubLang=de&dubType=1')
   await prefs('native', 'de')

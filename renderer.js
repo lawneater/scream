@@ -266,6 +266,8 @@ const HOSTS = [
     url: c => `https://vidlink.pro/${c.s ? `tv/${c.tmdb}/${c.s}/${c.e}` : `movie/${c.tmdb}`}` },
 
   // dubs: the audio language comes from the Language button, so these are one server each, not one per language
+  // WebStreamr: German only, and it looks the title up first (async url, null when it has no German stream)
+  { group: 'dub', name: 'WebStreamr', id: 'imdb', lang: 'de', url: germanEmbed },
   { group: 'dub', name: 'VidSync', id: 'tmdb',
     url: c => qs(vidsync(c), { dubLang: langName(pref('audio')), ...(pref('subs') !== 'off' && { subtitle: langName(pref('subs')) }) }) },
   { group: 'dub', name: 'VidStuck', id: 'tmdb',
@@ -275,6 +277,29 @@ const HOSTS = [
 
 // VidSync: TMDB ids, and the aegis flag that gets an embedded Electron past its shield
 const vidsync = c => `https://vidsync.pro/embed/${c.s ? `tv/${c.tmdb}/${c.s}/${c.e}` : `movie/${c.tmdb}`}${AEGIS}`
+
+// WebStreamr (community Stremio add-on, IMDb ids, CORS *) collects German releases from German sites
+// (Filmpalast, Einschalten, KinoGer, MegaKino, MeineCloud). Only its embed pages (VOE, Doodstream…) are used:
+// they play in the iframe on every platform; its direct files need request headers iOS can't add.
+// shortcut: one community instance (the official one shut down) and it finds German for maybe a third of titles;
+// swap WS for another instance when it dies
+const WS = 'https://87d6a6ef6b58-webstreamrmbg-dev.baby-beamup.club/' + encodeURIComponent(JSON.stringify({ de: 'on', includeExternalUrls: 'on' }))
+async function germanEmbed (c) {
+  const id = c.s ? `series/${c.imdb}:${c.s}:${c.e}` : `movie/${c.imdb}`
+  const res = await fetch(`${WS}/stream/${id}.json`, { signal: AbortSignal.timeout(25000) }).catch(() => null)
+  return pickEmbed((await res?.json().catch(() => null))?.streams || [])
+}
+// external links point at the hosters' watch pages; their /e/ form is the embeddable player.
+// VOE plays in the app; Doodstream (vide0.net, dood.*) redirects and stays blank in an iframe, so it's skipped
+function pickEmbed (streams) {
+  const voeFirst = [...streams].sort((a, b) => /voe\./.test(b.externalUrl) - /voe\./.test(a.externalUrl))
+  for (const st of voeFirst) {
+    if (!st.externalUrl || !/🇩🇪/u.test(st.name || '') || /\/\/(vide0|dood)/.test(st.externalUrl)) continue
+    const u = st.externalUrl.replace(/^(https:\/\/[^/]+)\/(?:d\/)?(?!e\/)/, '$1/e/')
+    if (/^https:\/\/[^/]+\/e\/[\w-]+/.test(u)) return u
+  }
+  return null
+}
 
 function qs (base, params) {
   const q = new URLSearchParams(Object.entries(params).filter(([, v]) => v != null && v !== false))
@@ -309,15 +334,26 @@ function renderServers () {
     const row = document.createElement('div')
     row.className = 'srow'
     row.innerHTML = `<span class="glabel">${group.toUpperCase()}</span>`
-    for (const h of HOSTS.filter(h => h.group === group)) {
+    for (const h of HOSTS.filter(h => h.group === group && (!h.lang || h.lang === pref('audio')))) {
       const b = document.createElement('button')
       b.textContent = h.name
       if (!cur[h.id]) { b.disabled = true; b.title = `this title has no ${h.id === 'tmdb' ? 'TMDB' : 'IMDb'} id` }
       else {
-        b.onclick = () => {
-          embed.src = h.url(cur)
-          if (h.group === 'sub') localStorage.host = h.name // the sub server that worked last time is tried first next time
+        b.onclick = async () => {
           for (const x of bar.querySelectorAll('button')) x.classList.toggle('on', x === b)
+          if (h.group === 'sub') localStorage.host = h.name // the sub server that worked last time is tried first next time
+          const at = cur.imdb + cur.s + cur.e
+          embed.src = 'about:blank'
+          status(`${h.name}: looking for a stream…`)
+          const url = await h.url(cur)
+          if (!b.classList.contains('on') || at !== cur.imdb + cur.s + cur.e) return // another server or episode was picked meanwhile
+          if (url) { embed.src = url; return status('') }
+          // nothing in this language here: say so on the button, move on to the next server in the row
+          b.disabled = true
+          b.title = 'no stream for this title'
+          const next = usable.find(([x, xb]) => x.group === h.group && !xb.disabled)
+          if (next) next[1].onclick()
+          else status(`${h.name}: no stream for this title`)
         }
         usable.push([h, b])
       }
