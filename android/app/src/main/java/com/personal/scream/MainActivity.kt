@@ -1,0 +1,104 @@
+package com.personal.scream
+
+import android.app.Activity
+import android.content.pm.ActivityInfo
+import android.os.Bundle
+import android.view.View
+import android.view.ViewGroup
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.FrameLayout
+import androidx.webkit.WebViewAssetLoader
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
+import org.json.JSONArray
+
+// The Android app: the desktop UI (copied into assets/ by the build) in a WebView, streams only, like the iPhone app.
+// Same protection: ad-rules.json blocks the embeds' popunder scripts, popups are refused, embeds can't navigate
+// the app away from its page, and subfilter.js strips ad lines from the players' subtitles in every frame.
+class MainActivity : Activity() {
+    private lateinit var web: WebView
+    private var fullscreen: View? = null
+    private var fullscreenDone: WebChromeClient.CustomViewCallback? = null
+
+    // served from a fixed https origin instead of file://, so localStorage (watch history) and fetches behave normally
+    private val host = "appassets.androidplatform.net"
+    private val assetLoader by lazy { WebViewAssetLoader.Builder().addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this)).build() }
+    private val adRules by lazy {
+        val rules = JSONArray(readAsset("ad-rules.json"))
+        // shortcut: WebView doesn't say which requests are scripts, so a match blocks any resource type; the patterns only hit ad hosts
+        (0 until rules.length()).map { Regex(rules.getJSONObject(it).getJSONObject("trigger").getString("url-filter"), RegexOption.IGNORE_CASE) }
+    }
+
+    private val chrome = Chrome()
+
+    private fun readAsset(name: String) = assets.open(name).bufferedReader().use { it.readText() }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.statusBarColor = 0xff0b0d10.toInt()
+        window.navigationBarColor = 0xff0b0d10.toInt()
+        web = WebView(this).apply {
+            setBackgroundColor(0xff0b0d10.toInt())
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.mediaPlaybackRequiresUserGesture = false
+            settings.setSupportMultipleWindows(true) // window.open then goes to onCreateWindow, which refuses it
+            settings.javaScriptCanOpenWindowsAutomatically = false
+            webViewClient = Guard()
+            webChromeClient = chrome
+        }
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT))
+            WebViewCompat.addDocumentStartJavaScript(web, readAsset("subfilter.js") + ";patchSubtitleDownloads()", setOf("*"))
+        setContentView(web)
+        web.loadUrl("https://$host/assets/index.html")
+    }
+
+    inner class Guard : WebViewClient() {
+        override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+            val url = request.url.toString()
+            if (adRules.any { it.containsMatchIn(url) }) return WebResourceResponse("text/javascript", "utf-8", "".byteInputStream())
+            return assetLoader.shouldInterceptRequest(request.url)
+        }
+
+        // the app's own page is the only thing the top frame may show (embeds try top.location = ad)
+        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) =
+            request.isForMainFrame && request.url.host != host
+    }
+
+    inner class Chrome : WebChromeClient() {
+        override fun onCreateWindow(view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: android.os.Message) = false
+
+        // the embed players' fullscreen button: their video view over everything, landscape, no system bars
+        override fun onShowCustomView(view: View, callback: CustomViewCallback) {
+            if (fullscreen != null) return callback.onCustomViewHidden()
+            fullscreen = view
+            fullscreenDone = callback
+            (window.decorView as FrameLayout).addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            @Suppress("DEPRECATION")
+            window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        }
+
+        override fun onHideCustomView() {
+            (window.decorView as FrameLayout).removeView(fullscreen ?: return)
+            fullscreen = null
+            fullscreenDone?.onCustomViewHidden()
+            @Suppress("DEPRECATION")
+            window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_VISIBLE
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+    }
+
+    // Back: leave fullscreen, then player → title → home, then exit (the page is one document, so no WebView history)
+    @Deprecated("system back still arrives here without enableOnBackInvokedCallback")
+    override fun onBackPressed() {
+        if (fullscreen != null) return chrome.onHideCustomView()
+        web.evaluateJavascript(
+            "(() => { if (!$('player').hidden) { $('back').click(); return 1 } if ($('home').hidden) { loadHome(); return 1 } return 0 })()"
+        ) { handled -> if (handled != "1") finish() }
+    }
+}

@@ -25,6 +25,10 @@ Or double-click `Scream.lnk` on the desktop — same thing without a terminal. I
 
 Ad protection matches the desktop: `ad-rules.json` (WebKit content-blocker format) blocks the embeds' popunder scripts on both, popups are refused, embeds can't navigate the app away.
 
+## Android app
+
+`android/` is the same shell for Android 7+: a WebView serving the bundled UI from `https://appassets.androidplatform.net`, with the same protection (ad rules, no popups, no top-frame redirects, subtitle filter in every frame), embed fullscreen in landscape, and the Back button going player → title → home. Every push builds `Scream.apk` (`.github/workflows/android.yml`); fetch it with `gh run download <id> -n Scream-apk`, copy it to the phone and open it (allow installing unknown apps). No expiry. It is signed with the fixed key `android/debug.keystore`, so new builds install over the old one and keep the watch history.
+
 ## Tests
 
 - `node test-site.js` — home rows → episode → next/prev → watched marks → continue watching + remembered host → search → movie; Cinemeta mocked, throwaway profile

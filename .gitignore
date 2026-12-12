@@ -5,3 +5,8 @@ ios/Web/
 ios/*.xcodeproj/
 ios/build/
 builds/
+android/app/src/main/assets/
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties

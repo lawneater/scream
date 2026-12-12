@@ -5,7 +5,7 @@ on:
 
 # A newer push makes the older build pointless.
 concurrency:
-  group: ${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
