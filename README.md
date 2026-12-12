@@ -15,7 +15,7 @@ Or double-click `Scream.lnk` on the desktop — same thing without a terminal. I
 
 - **Catalogue** — [Cinemeta](https://v3-cinemeta.strem.io) (Stremio's public IMDb catalogue, no key): rows for popular movies/series + genres, search across movies and series
 - **Title page** — backdrop, poster, rating, genres, plot; series: season picker + episodes with thumbnails, ✓ on watched ones, "Continue SxxEyy"
-- **Streams** — embed player with a host switcher (Vidsrc, Vidsrc.net, Vidsrc.me, 2Embed); the last host you picked is tried first
+- **Streams** — embed player with a host switcher (Vidsrc, Vidsrc.net, Vidsrc.me, 2Embed, VidSync (DE)); the last host you picked is tried first. VidSync takes TMDB ids and asks for German audio (`dubLang=german`), falling back to the original when a title has no German track
 - **Player** — Prev/Next episode (crosses seasons, skips unaired), episode name in the bar, Continue Watching row on home (localStorage)
 - **P2P** (desktop only) — magnet streaming (DHT + trackers + WebRTC peers): subtitle file/URL/mirror list, in-file audio tracks + synced external audio
 

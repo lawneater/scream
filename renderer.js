@@ -125,7 +125,7 @@ async function openTitle (type, id) {
     const eps = (t.videos || [])
       .filter(v => v.season > 0 && (!v.released || new Date(v.released) <= Date.now()))
       .sort((a, b) => a.season - b.season || a.episode - b.episode)
-    cur = { type, imdb: id, name: `${t.name} (${year})`, poster: t.poster, background: t.background, eps }
+    cur = { type, imdb: id, tmdb: t.moviedb_id, name: `${t.name} (${year})`, poster: t.poster, background: t.background, eps }
 
     const head = document.createElement('div')
     head.className = 'detail'
@@ -217,8 +217,9 @@ const HOSTS = [
   { name: 'Vidsrc.net', url: c => c.s ? `https://vidsrc.net/embed/tv/${c.imdb}/${c.s}/${c.e}` : `https://vidsrc.net/embed/movie/${c.imdb}` },
   { name: 'Vidsrc.me', url: c => `https://vidsrc.me/embed/${c.s ? 'tv' : 'movie'}/${c.imdb}${c.s ? `/${c.s}/${c.e}` : ''}` },
   { name: '2Embed', url: c => c.s ? `https://www.2embed.cc/embedtv/${c.imdb}&s=${c.s}&e=${c.e}` : `https://www.2embed.cc/embed/${c.imdb}` },
+  // takes TMDB ids; asks for German audio, plays the original when a title has no German track (its audio menu switches)
+  { name: 'VidSync (DE)', tmdb: true, url: c => `https://vidsync.pro/embed/${c.s ? `tv/${c.tmdb}/${c.s}/${c.e}` : `movie/${c.tmdb}`}?dubLang=german` },
 ]
-const needsImdb = () => true
 
 function play (info) {
   cur = { ...cur, ...info }
@@ -244,8 +245,7 @@ function renderServers () {
   for (const h of HOSTS) {
     const b = document.createElement('button')
     b.textContent = h.name
-    if (needsImdb(h) && !cur.imdb) { b.disabled = true; b.title = 'this title has no IMDb id' }
-    // needsImdb is now always true (every host takes IMDb ids); kept for the disabled-state guard
+    if (!(h.tmdb ? cur.tmdb : cur.imdb)) { b.disabled = true; b.title = `this title has no ${h.tmdb ? 'TMDB' : 'IMDb'} id` }
     else {
       b.onclick = () => {
         embed.src = h.url(cur)

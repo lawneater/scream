@@ -5,8 +5,8 @@ const assert = require('assert')
 
 const P = 'data:image/gif;base64,R0lGODlhAQABAAAAACw='
 const BG = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7' // a real 1px gif
-const MOVIE = { id: 'tt1727824', type: 'movie', name: 'Sintel', poster: P, releaseInfo: '2010' }
-const SHOW = { id: 'tt0903747', type: 'series', name: 'Breaking Bad', poster: P, releaseInfo: '2008–2013' }
+const MOVIE = { id: 'tt1727824', type: 'movie', name: 'Sintel', poster: P, releaseInfo: '2010', moviedb_id: 45745 }
+const SHOW = { id: 'tt0903747', type: 'series', name: 'Breaking Bad', poster: P, releaseInfo: '2008–2013', moviedb_id: 1396 }
 const ep = (season, episode, name) => ({ season, episode, name, released: '2008-01-20T00:00:00.000Z', thumbnail: P, overview: name })
 const VIDEOS = [ep(0, 1, 'Special'), ep(1, 1, 'Pilot'), ep(1, 2, 'Cat in the Bag'),
   { ...ep(2, 1, 'Seven Thirty-Seven'), thumbnail: 'https://v3-cinemeta.strem.io/still-404.jpg' }, // still the server doesn't have
@@ -64,6 +64,10 @@ const VIDEOS = [ep(0, 1, 'Special'), ep(1, 1, 'Pilot'), ep(1, 2, 'Cat in the Bag
   assert(await page.$eval('#prev', b => b.disabled), 'no prev before S01E01')
   console.log('ok — next/prev across seasons, unaired skipped')
 
+  await page.click('#servers button:nth-child(5)') // VidSync (DE): TMDB id, German first
+  assert.strictEqual(await src(), 'https://vidsync.pro/embed/tv/1396/1/1?dubLang=german')
+  console.log('ok — VidSync (DE):', await src())
+
   await page.click('#servers button:nth-child(3)') // Vidsrc.me — remembered
   await page.click('#back')
   await page.waitForSelector('#eps .ep.seen')
@@ -86,6 +90,9 @@ const VIDEOS = [ep(0, 1, 'Special'), ep(1, 1, 'Pilot'), ep(1, 2, 'Cat in the Bag
   await page.waitForSelector('#title .play')
   await page.click('#title .play')
   assert(await page.$eval('#next', b => b.hidden), 'no prev/next for movies')
+  await page.click('#servers button:nth-child(5)')
+  assert.strictEqual(await src(), 'https://vidsync.pro/embed/movie/45745?dubLang=german')
+  await page.click('#servers button:nth-child(3)')
   console.log('ok — movie plays:', await src())
 
   // close and reopen the app on the same profile: what was watched is still there, with no network sync
