@@ -20,7 +20,8 @@ async function cm (path) {
   return r.json()
 }
 
-// watch history: last played episode per title (Continue Watching, resume) + every episode played (✓ marks)
+// watch history, kept only on this device (localStorage, never synced): last played episode per title
+// (Continue Watching, Watched Movies, resume) + every episode/movie played (✓ marks; a movie is <id>:0:0)
 const stored = (k, d) => { try { return JSON.parse(localStorage[k]) } catch { return d } }
 const watchHistory = () => stored('history', [])
 const watched = () => new Set(stored('watched', []))
@@ -50,7 +51,10 @@ function row (title, items) {
 async function loadHome () {
   show('home')
   $('home').innerHTML = ''
-  if (watchHistory().length) $('home').append(row('Continue Watching', watchHistory()))
+  const hist = watchHistory()
+  const shows = hist.filter(h => h.type === 'series'), films = hist.filter(h => h.type === 'movie')
+  if (shows.length) $('home').append(row('Continue Watching', shows))
+  if (films.length) $('home').append(row('Watched Movies', films))
   status('Loading…')
   const rows = await Promise.allSettled(ROWS.map(([, path]) => cm(path)))
   rows.forEach((r, i) => {
@@ -64,7 +68,7 @@ async function loadHome () {
 // m: a Cinemeta meta ({ id, type, name, poster, releaseInfo }) or a history entry (same + s, e)
 function card (m) {
   const el = document.createElement('div')
-  el.className = 'card'
+  el.className = 'card' + (m.type === 'movie' && watched().has(`${m.id}:0:0`) ? ' seen' : '')
   const img = document.createElement('img')
   img.loading = 'lazy'
   img.src = m.poster
@@ -78,7 +82,7 @@ function card (m) {
   yr.textContent = m.s ? epTag(m.s, m.e) : (m.releaseInfo || '').slice(0, 4)
   cap.append(yr)
   el.append(img, cap)
-  el.onclick = () => m.s !== undefined
+  el.onclick = () => m.s
     ? openTitle(m.type, m.id).then(ok => ok && play({ s: m.s, e: m.e })) // continue watching: straight back in
     : openTitle(m.type, m.id)
   return el
@@ -152,7 +156,7 @@ async function openTitle (type, id) {
     if (type === 'movie') {
       const b = document.createElement('button')
       b.className = 'play'
-      b.textContent = '▶ Play'
+      b.textContent = watched().has(`${id}:0:0`) ? '▶ Watch again' : '▶ Play'
       b.onclick = () => play({ s: 0, e: 0 })
       actions.append(b)
     } else {
@@ -226,8 +230,8 @@ function play (info) {
     btn.onclick = () => play({ s: ep.season, e: ep.episode })
   }
   const entry = { id: cur.imdb, type: cur.type, name: cur.name, poster: cur.poster, s: cur.s, e: cur.e }
-  localStorage.history = JSON.stringify([entry, ...watchHistory().filter(h => h.id !== cur.imdb)].slice(0, 20))
-  if (cur.s) localStorage.watched = JSON.stringify([...watched().add(`${cur.imdb}:${cur.s}:${cur.e}`)])
+  localStorage.history = JSON.stringify([entry, ...watchHistory().filter(h => h.id !== cur.imdb)])
+  localStorage.watched = JSON.stringify([...watched().add(`${cur.imdb}:${cur.s}:${cur.e}`)])
   show('player')
   setSource('embed')
   renderServers()

@@ -15,26 +15,31 @@ const VIDEOS = [ep(0, 1, 'Special'), ep(1, 1, 'Pilot'), ep(1, 2, 'Cat in the Bag
 ;(async () => {
   // throwaway profile: the test must never touch your real watch history
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'scream-test-'))
-  const app = await _electron.launch({ args: [`--user-data-dir=${profile}`, '.'] })
-  const page = await app.firstWindow()
-  // mock at Electron's network layer: Playwright's page.route fakes come back as status 0 to a file:// page
-  await app.evaluate(({ protocol, net }, { MOVIE, SHOW, VIDEOS, BG }) => {
-    protocol.handle('https', req => {
-      const u = decodeURIComponent(req.url)
-      if (!u.includes('v3-cinemeta.strem.io')) return net.fetch(req, { bypassCustomProtocolHandlers: true })
-      if (u.endsWith('still-404.jpg')) return new Response('', { status: 404 })
-      let json
-      if (u.includes('/meta/series/')) json = { meta: { ...SHOW, description: 'chemistry', genres: ['Crime'], imdbRating: '9.5', background: BG, videos: VIDEOS } }
-      else if (u.includes('/meta/movie/')) json = { meta: { ...MOVIE, description: 'dragon', genres: ['Animation'] } }
-      else if (u.includes('search=')) json = { metas: u.includes('/movie/') ? [MOVIE, { ...MOVIE, id: 'tt0000002', name: 'Sintel 2' }] : [SHOW] }
-      else json = { metas: [u.includes('/series/') ? SHOW : MOVIE] }
-      return new Response(JSON.stringify(json), { headers: { 'content-type': 'application/json', 'access-control-allow-origin': '*' } })
-    })
-  }, { MOVIE, SHOW, VIDEOS, BG })
+  // launch on that profile with Cinemeta mocked; called again later to check what survives a restart
+  async function start () {
+    const app = await _electron.launch({ args: [`--user-data-dir=${profile}`, '.'] })
+    const page = await app.firstWindow()
+    // mock at Electron's network layer: Playwright's page.route fakes come back as status 0 to a file:// page
+    await app.evaluate(({ protocol, net }, { MOVIE, SHOW, VIDEOS, BG }) => {
+      protocol.handle('https', req => {
+        const u = decodeURIComponent(req.url)
+        if (!u.includes('v3-cinemeta.strem.io')) return net.fetch(req, { bypassCustomProtocolHandlers: true })
+        if (u.endsWith('still-404.jpg')) return new Response('', { status: 404 })
+        let json
+        if (u.includes('/meta/series/')) json = { meta: { ...SHOW, description: 'chemistry', genres: ['Crime'], imdbRating: '9.5', background: BG, videos: VIDEOS } }
+        else if (u.includes('/meta/movie/')) json = { meta: { ...MOVIE, description: 'dragon', genres: ['Animation'] } }
+        else if (u.includes('search=')) json = { metas: u.includes('/movie/') ? [MOVIE, { ...MOVIE, id: 'tt0000002', name: 'Sintel 2' }] : [SHOW] }
+        else json = { metas: [u.includes('/series/') ? SHOW : MOVIE] }
+        return new Response(JSON.stringify(json), { headers: { 'content-type': 'application/json', 'access-control-allow-origin': '*' } })
+      })
+    }, { MOVIE, SHOW, VIDEOS, BG })
+    await page.reload()
+    return { app, page }
+  }
+  let { app, page } = await start()
   const ptitle = () => page.textContent('#ptitle')
   const src = () => page.$eval('#embed', e => e.src)
 
-  await page.reload()
   await page.waitForSelector('#home .row .card')
   assert.strictEqual(await page.$$eval('#home .row h2', h => h.map(x => x.textContent)).then(t => t[0]), 'Popular Movies')
   console.log('ok — home rows:', (await page.$$('#home .row')).length)
@@ -82,6 +87,18 @@ const VIDEOS = [ep(0, 1, 'Special'), ep(1, 1, 'Pilot'), ep(1, 2, 'Cat in the Bag
   await page.click('#title .play')
   assert(await page.$eval('#next', b => b.hidden), 'no prev/next for movies')
   console.log('ok — movie plays:', await src())
+
+  // close and reopen the app on the same profile: what was watched is still there, with no network sync
+  await app.close();
+  ({ app, page } = await start())
+  await page.waitForSelector('#home .row .card')
+  assert.deepStrictEqual((await page.$$eval('#home .row h2', h => h.map(x => x.textContent))).slice(0, 2), ['Continue Watching', 'Watched Movies'])
+  assert(await page.$eval('#home .row:nth-child(2) .card', c => c.classList.contains('seen')), 'watched badge on the movie')
+  assert(await page.$eval('#home .row:nth-child(3) .card', c => c.classList.contains('seen')), 'badge in catalogue rows too')
+  await page.click('#home .row:nth-child(2) .card')
+  await page.waitForSelector('#title .play')
+  assert.strictEqual(await page.textContent('#title .play'), '▶ Watch again')
+  console.log('ok — after a restart: Watched Movies row, ✓ badges, "Watch again"')
 
   await app.close()
   fs.rmSync(profile, { recursive: true, force: true })

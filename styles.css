@@ -82,7 +82,20 @@ main { flex: 1; overflow-y: auto; }
 
 .cards.wrap { flex-wrap: wrap; overflow: visible; }
 
-.card { flex: 0 0 auto; width: 140px; cursor: pointer; }
+.card { flex: 0 0 auto; width: 140px; cursor: pointer; position: relative; }
+
+.card.seen::after {
+  content: '✓ Watched';
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 7px;
+  border-radius: 10px;
+}
 
 .card img {
   width: 140px;
