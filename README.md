@@ -1,6 +1,6 @@
 # Scream
 
-Private streaming app: TMDB catalogue → title page → watch via **embed hosts** or **P2P** (WebTorrent magnets). Electron.
+Private streaming app: Cinemeta catalogue (no key) → title page → watch via **embed hosts** or **P2P** (WebTorrent magnets). Electron + iPhone.
 
 ## Run
 
@@ -13,11 +13,11 @@ Or double-click `Scream.lnk` on the desktop — same thing without a terminal. I
 
 ## Features
 
-- **Catalogue** — home rows (Trending / Popular / Top Rated movies, Trending TV), multi-search (movies + tv)
-- **Title page** — backdrop, poster, rating, genres, overview; tv: season picker + episode list
-- **Streams** — embed player with a host switcher: Vidsrc (`.to`), Vidsrc.net, Vidsrc.me, 2Embed. All free, no key. Vidsrc.me takes TMDB ids; the others need an IMDb id (disabled per-title when there is none).
-- **P2P** — magnet streaming (DHT + trackers + WebRTC peers), kept from the player days: subtitle file/URL/mirror list, in-file audio tracks + synced external audio
-- TMDB v3 key: paste once in the header (themoviedb.org → settings → API), persisted in localStorage
+- **Catalogue** — [Cinemeta](https://v3-cinemeta.strem.io) (Stremio's public IMDb catalogue, no key): rows for popular movies/series + genres, search across movies and series
+- **Title page** — backdrop, poster, rating, genres, plot; series: season picker + episodes with thumbnails, ✓ on watched ones, "Continue SxxEyy"
+- **Streams** — embed player with a host switcher (Vidsrc, Vidsrc.net, Vidsrc.me, 2Embed); the last host you picked is tried first
+- **Player** — Prev/Next episode (crosses seasons, skips unaired), episode name in the bar, Continue Watching row on home (localStorage)
+- **P2P** (desktop only) — magnet streaming (DHT + trackers + WebRTC peers): subtitle file/URL/mirror list, in-file audio tracks + synced external audio
 
 ## iPhone app
 
@@ -27,7 +27,7 @@ Ad protection matches the desktop: `ad-rules.json` (WebKit content-blocker forma
 
 ## Tests
 
-- `node test-site.js` — home → title → embed → host switch → search → tv episode, TMDB mocked (no key needed)
+- `node test-site.js` — home rows → episode → next/prev → watched marks → continue watching + remembered host → search → movie; Cinemeta mocked, throwaway profile
 - `node test-audio.js` — real app: audioTracks API present, external audio loads from mirrors (bad one skipped) and follows play/pause
 - `node test-engine.js [magnet]` — P2P engine + swarm + server URL
 - `node test-metadata.js` — magnet metadata exchange over loopback

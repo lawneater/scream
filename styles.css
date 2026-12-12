@@ -41,7 +41,6 @@ header {
 }
 
 #q { flex: 1; }
-#apikey { width: 130px; }
 
 input, button, select, textarea {
   background: var(--card);
@@ -181,6 +180,8 @@ button.play:hover { filter: brightness(1.15); }
 }
 
 .epmeta b { display: block; font-size: 13px; }
+.ep.seen b::after { content: ' ✓'; color: var(--accent); }
+.ep.seen img { opacity: .55; }
 .epmeta .muted { font-size: 12px; }
 
 .epmeta p {
@@ -252,9 +253,7 @@ body { height: 100dvh; padding: env(safe-area-inset-top) env(safe-area-inset-rig
 
 @media (max-width: 700px) {
   header { flex-wrap: wrap; padding: 8px 10px; }
-  #q { order: 3; flex: 1 1 calc(100% - 100px); min-width: 0; }
-  #search { order: 4; }
-  #apikey { margin-left: auto; width: 110px; }
+  #q { min-width: 0; }
   input, button, select { font-size: 16px; } /* under 16px, iOS zooms the page on focus */
   .card, .card img { width: 110px; }
   .card img { height: 165px; }
@@ -265,5 +264,7 @@ body { height: 100dvh; padding: env(safe-area-inset-top) env(safe-area-inset-rig
   .ep img, .ep .still { width: 120px; height: 68px; }
   .stage { flex: 0 0 auto; aspect-ratio: 16 / 9; }
   .bar, #servers { padding: 8px 10px; }
+  .bar { flex-wrap: wrap; gap: 8px; }
   .bar button { white-space: nowrap; }
+  #ptitle { order: -1; flex-basis: 100%; }
 }

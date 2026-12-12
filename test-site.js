@@ -1,49 +1,80 @@
-// smoke: home rows → poster → title page → play → embed URL, host switch, search, TV episode (TMDB mocked, no key needed)
+// smoke: home rows → title → play → next/prev (across a season break) → continue watching → host memory → search. Cinemeta mocked.
 const { _electron } = require('playwright')
+const os = require('os'), path = require('path'), fs = require('fs')
+const assert = require('assert')
 
-const MOVIE = { id: 496243, media_type: 'movie', title: 'Sintel', poster_path: '/p.jpg', release_date: '2010-06-16' }
-const TV = { id: 1396, media_type: 'tv', name: 'Breaking Bad', poster_path: '/p.jpg', first_air_date: '2008-01-20' }
+const P = 'data:image/gif;base64,R0lGODlhAQABAAAAACw='
+const MOVIE = { id: 'tt1727824', type: 'movie', name: 'Sintel', poster: P, releaseInfo: '2010' }
+const SHOW = { id: 'tt0903747', type: 'series', name: 'Breaking Bad', poster: P, releaseInfo: '2008–2013' }
+const ep = (season, episode, name) => ({ season, episode, name, released: '2008-01-20T00:00:00.000Z', thumbnail: P, overview: name })
+const VIDEOS = [ep(0, 1, 'Special'), ep(1, 1, 'Pilot'), ep(1, 2, 'Cat in the Bag'), ep(2, 1, 'Seven Thirty-Seven'),
+  { ...ep(2, 2, 'Unaired'), released: '2999-01-01T00:00:00.000Z' }]
 
 ;(async () => {
-  const app = await _electron.launch({ args: ['.'] })
+  // throwaway profile: the test must never touch your real watch history
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'scream-test-'))
+  const app = await _electron.launch({ args: [`--user-data-dir=${profile}`, '.'] })
   const page = await app.firstWindow()
-  await page.route('**/api.themoviedb.org/**', route => {
-    const u = route.request().url()
-    let json
-    if (u.includes('search/multi')) json = { results: [MOVIE, TV] }
-    else if (/\/tv\/\d+\/season\//.test(u)) json = { episodes: [{ episode_number: 1, name: 'Pilot', air_date: '2008-01-20', runtime: 58, overview: 'x', still_path: '/s.jpg' }] }
-    else if (/\/tv\/\d+/.test(u)) json = { imdb_id: 'tt0944946', name: 'Breaking Bad', first_air_date: '2008-01-20', seasons: [{ season_number: 1, name: 'Season 1', episode_count: 1 }], number_of_seasons: 1, vote_average: 9, genres: [], overview: '' }
-    else if (/\/movie\/\d+/.test(u)) json = { imdb_id: 'tt1727824', title: 'Sintel', release_date: '2010-06-16', overview: 'o', vote_average: 7, genres: [{ name: 'Animation' }] }
-    else json = { results: [MOVIE] } // rows
-    route.fulfill({ json })
-  })
+  // mock at Electron's network layer: Playwright's page.route fakes come back as status 0 to a file:// page
+  await app.evaluate(({ protocol, net }, { MOVIE, SHOW, VIDEOS }) => {
+    protocol.handle('https', req => {
+      const u = decodeURIComponent(req.url)
+      if (!u.includes('v3-cinemeta.strem.io')) return net.fetch(req, { bypassCustomProtocolHandlers: true })
+      let json
+      if (u.includes('/meta/series/')) json = { meta: { ...SHOW, description: 'chemistry', genres: ['Crime'], imdbRating: '9.5', videos: VIDEOS } }
+      else if (u.includes('/meta/movie/')) json = { meta: { ...MOVIE, description: 'dragon', genres: ['Animation'] } }
+      else if (u.includes('search=')) json = { metas: u.includes('/movie/') ? [MOVIE] : [SHOW] }
+      else json = { metas: [u.includes('/series/') ? SHOW : MOVIE] }
+      return new Response(JSON.stringify(json), { headers: { 'content-type': 'application/json', 'access-control-allow-origin': '*' } })
+    })
+  }, { MOVIE, SHOW, VIDEOS })
+  const ptitle = () => page.textContent('#ptitle')
+  const src = () => page.$eval('#embed', e => e.src)
 
-  await page.fill('#tmdbkey', 'test')
-  await page.click('#logo') // reload home now that a key is set
-  await page.waitForSelector('#home .card img')
-  console.log('ok — home rows rendered')
+  await page.reload()
+  await page.waitForSelector('#home .row .card')
+  assert.strictEqual(await page.$$eval('#home .row h2', h => h.map(x => x.textContent)).then(t => t[0]), 'Popular Movies')
+  console.log('ok — home rows:', (await page.$$('#home .row')).length)
 
-  await page.click('#home .card img')
+  await page.click('#home .row:nth-child(2) .card') // Popular Series
+  await page.waitForSelector('#eps .ep')
+  assert.strictEqual(await page.$$eval('#title select option', o => o.length), 2, 'specials dropped')
+  await page.click('#eps .ep:nth-child(2)') // S01E02
+  await page.waitForFunction(() => document.getElementById('embed').src.endsWith('/tv/tt0903747/1/2'))
+  assert.match(await ptitle(), /S01E02 · Cat in the Bag/)
+  console.log('ok — episode plays:', await src())
+
+  await page.click('#next')
+  await page.waitForFunction(() => document.getElementById('embed').src.endsWith('/2/1'))
+  assert(await page.$eval('#next', b => b.disabled), 'no next: S02E02 has not aired')
+  await page.click('#prev'); await page.click('#prev')
+  assert.match(await ptitle(), /S01E01/)
+  assert(await page.$eval('#prev', b => b.disabled), 'no prev before S01E01')
+  console.log('ok — next/prev across seasons, unaired skipped')
+
+  await page.click('#servers button:nth-child(3)') // Vidsrc.me — remembered
+  await page.click('#back')
+  await page.waitForSelector('#eps .ep.seen')
+  assert.strictEqual(await page.$$eval('#eps .ep.seen', e => e.length), 2, 'S01E01 + S01E02 marked watched')
+  assert.match(await page.textContent('#title .play'), /Continue S01E01/)
+  await page.click('#logo')
+  await page.waitForSelector('#home .row .card')
+  assert.strictEqual(await page.textContent('#home .row h2'), 'Continue Watching')
+  await page.click('#home .row:first-child .card')
+  await page.waitForFunction(() => document.getElementById('embed').src.includes('vidsrc.me/embed/tv/tt0903747/1/1'))
+  console.log('ok — continue watching resumes S01E01 on the remembered host:', await src())
+
+  await page.fill('#q', 'breaking')
+  await page.click('#search')
+  await page.waitForSelector('#results .card:nth-child(2)')
+  console.log('ok — search: movies + series')
+
+  await page.click('#results .card:nth-child(1)')
   await page.waitForSelector('#title .play')
   await page.click('#title .play')
-  await page.waitForFunction(() => document.getElementById('embed').src === 'https://vidsrc.to/embed/movie/tt1727824')
-  console.log('ok — title → player, embed:', await page.$eval('#embed', e => e.src))
-
-  await page.click('#servers button:nth-child(3)') // Vidsrc.me (TMDB-id based)
-  await page.waitForFunction(() => document.getElementById('embed').src.includes('vidsrc.me/embed/movie?tmdb=496243'))
-  console.log('ok — host switch:', await page.$eval('#embed', e => e.src))
-
-  await page.click('#back')
-  await page.fill('#q', 'sintel')
-  await page.click('#search')
-  await page.waitForSelector('#results .card:nth-child(2) img')
-  console.log('ok — search results')
-
-  await page.click('#results .card:nth-child(2) img') // TV
-  await page.waitForSelector('#eps .ep')
-  await page.click('#eps .ep')
-  await page.waitForFunction(() => document.getElementById('embed').src === 'https://vidsrc.to/embed/tv/tt0944946/1/1')
-  console.log('ok — TV episode → embed:', await page.$eval('#embed', e => e.src))
+  assert(await page.$eval('#next', b => b.hidden), 'no prev/next for movies')
+  console.log('ok — movie plays:', await src())
 
   await app.close()
-})().catch(e => { console.error('FAIL:', e.message); process.exit(1) })
+  fs.rmSync(profile, { recursive: true, force: true })
+})().catch(e => { console.error(e); process.exit(1) })

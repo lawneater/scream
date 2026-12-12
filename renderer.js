@@ -12,81 +12,91 @@ function show (v) {
   if (v !== 'player') { embed.src = 'about:blank'; video.pause() }
 }
 
-// ---------- OMDb (replaces TMDB: free key, email only, no Project URL) ----------
-const omdbKey = () => $('apikey').value.trim()
-$('apikey').value = localStorage.omdbkey || ''
-$('apikey').onchange = () => { localStorage.omdbkey = omdbKey() }
-
-async function omdb (params) {
-  const r = await fetch(`https://www.omdbapi.com/?apikey=${omdbKey()}&${params}`)
-  const j = await r.json()
-  if (j.Response === 'False') throw new Error(j.Error || `OMDb HTTP ${r.status}`)
-  return j
+// ---------- catalogue: Cinemeta (Stremio's public IMDb catalogue; no key, CORS open) ----------
+const CM = 'https://v3-cinemeta.strem.io'
+async function cm (path) {
+  const r = await fetch(`${CM}/${path}.json`)
+  if (!r.ok) throw new Error(`Cinemeta HTTP ${r.status}`)
+  return r.json()
 }
 
-// ---------- home: catalogue rows (OMDb has no trending endpoint, so: curated + search-driven) ----------
+// watch history: last played episode per title (Continue Watching, resume) + every episode played (✓ marks)
+const stored = (k, d) => { try { return JSON.parse(localStorage[k]) } catch { return d } }
+const watchHistory = () => stored('history', [])
+const watched = () => new Set(stored('watched', []))
+
+// ---------- home: catalogue rows ----------
 const ROWS = [
-  ['Top Rated Movies', { s: 'top rated', type: 'movie' }],
-  ['Popular Movies', { s: 'popular', type: 'movie' }],
-  ['Top Rated TV', { s: 'top rated', type: 'series' }],
+  ['Popular Movies', 'catalog/movie/top'],
+  ['Popular Series', 'catalog/series/top'],
+  ['Action Movies', 'catalog/movie/top/genre=Action'],
+  ['Comedy Movies', 'catalog/movie/top/genre=Comedy'],
+  ['Crime Series', 'catalog/series/top/genre=Crime'],
+  ['Drama Series', 'catalog/series/top/genre=Drama'],
 ]
+
+function row (title, items) {
+  const sec = document.createElement('section')
+  sec.className = 'row'
+  const h = document.createElement('h2')
+  h.textContent = title
+  const cards = document.createElement('div')
+  cards.className = 'cards'
+  for (const m of items) cards.append(card(m))
+  sec.append(h, cards)
+  return sec
+}
 
 async function loadHome () {
   show('home')
   $('home').innerHTML = ''
-  if (!omdbKey()) return status('Paste a free OMDb key in the header (omdbapi.com/apikey.aspx — email only, no URL)')
+  if (watchHistory().length) $('home').append(row('Continue Watching', watchHistory()))
   status('Loading…')
-  try {
-    const rows = await Promise.all(ROWS.map(([, p]) => omdb(`s=${encodeURIComponent(p.s)}&type=${p.type}`)))
-    rows.forEach((data, i) => {
-      const items = (data.Search || []).filter(m => m.Poster !== 'N/A')
-      if (!items.length) return
-      const sec = document.createElement('section')
-      sec.className = 'row'
-      const h = document.createElement('h2')
-      h.textContent = ROWS[i][0]
-      const cards = document.createElement('div')
-      cards.className = 'cards'
-      for (const m of items) cards.append(card(m.Type, m))
-      sec.append(h, cards)
-      $('home').append(sec)
-    })
-    status('')
-  } catch (e) { status(`Home: ${e.message}`) }
+  const rows = await Promise.allSettled(ROWS.map(([, path]) => cm(path)))
+  rows.forEach((r, i) => {
+    const items = r.status === 'fulfilled' ? r.value.metas.filter(m => m.poster) : []
+    if (items.length) $('home').append(row(ROWS[i][0], items))
+  })
+  const failed = rows.find(r => r.status === 'rejected')
+  status(failed ? `Some rows failed: ${failed.reason.message}` : '')
 }
 
-function card (type, m) {
+// m: a Cinemeta meta ({ id, type, name, poster, releaseInfo }) or a history entry (same + s, e)
+function card (m) {
   const el = document.createElement('div')
   el.className = 'card'
   const img = document.createElement('img')
   img.loading = 'lazy'
-  img.src = m.Poster
+  img.src = m.poster
   const cap = document.createElement('div')
   cap.className = 'cap'
-  cap.textContent = m.Title || ''
+  cap.textContent = m.name || ''
   const yr = document.createElement('span')
-  yr.textContent = (m.Year || '').slice(0, 4)
+  yr.textContent = m.s ? epTag(m.s, m.e) : (m.releaseInfo || '').slice(0, 4)
   cap.append(yr)
   el.append(img, cap)
-  el.onclick = () => openTitle(m.imdbID)
+  el.onclick = () => m.s !== undefined
+    ? openTitle(m.type, m.id).then(ok => ok && play({ s: m.s, e: m.e })) // continue watching: straight back in
+    : openTitle(m.type, m.id)
   return el
 }
+
+const epTag = (s, e) => `S${String(s).padStart(2, '0')}E${String(e).padStart(2, '0')}`
 
 // ---------- search ----------
 async function doSearch () {
   const q = $('q').value.trim()
   if (!q) return
-  if (!omdbKey()) return status('Paste an OMDb key first')
   status('Searching…')
   try {
-    const { Search } = await omdb(`s=${encodeURIComponent(q)}`)
-    const items = (Search || []).filter(m => m.Poster !== 'N/A')
+    const [movies, series] = await Promise.all(['movie', 'series'].map(t => cm(`catalog/${t}/top/search=${encodeURIComponent(q)}`)))
+    const items = [...movies.metas, ...series.metas].filter(m => m.poster)
     $('results').innerHTML = ''
     const h = document.createElement('h2')
     h.textContent = `Results for “${q}”`
     const cards = document.createElement('div')
     cards.className = 'cards wrap'
-    for (const m of items) cards.append(card(m.Type, m))
+    for (const m of items) cards.append(card(m))
     $('results').append(h, cards)
     show('results')
     status(items.length ? '' : 'No results')
@@ -96,35 +106,44 @@ $('search').onclick = doSearch
 $('q').onkeydown = e => { if (e.key === 'Enter') doSearch() }
 
 // ---------- title page ----------
-async function openTitle (imdb) {
+async function openTitle (type, id) {
   show('title')
   $('title').innerHTML = '<p class="muted pad">Loading…</p>'
   try {
-    const t = await omdb(`i=${imdb}&plot=full`)
-    const type = t.Type === 'series' ? 'series' : 'movie'
-    cur = { type, imdb, name: `${t.Title} (${(t.Year || '').slice(0, 4)})` }
+    const { meta: t } = await cm(`meta/${type}/${id}`)
+    const year = (t.releaseInfo || t.year || '').slice(0, 4)
+    // only aired episodes can stream; season 0 is specials
+    const eps = (t.videos || [])
+      .filter(v => v.season > 0 && (!v.released || new Date(v.released) <= Date.now()))
+      .sort((a, b) => a.season - b.season || a.episode - b.episode)
+    cur = { type, imdb: id, name: `${t.name} (${year})`, poster: t.poster, eps }
 
     const head = document.createElement('div')
     head.className = 'detail'
+    if (t.background) head.style.backgroundImage = `linear-gradient(90deg, var(--bg) 25%, rgba(11,13,16,.6)), url("${t.background}")`
     head.innerHTML = `
-      ${t.Poster !== 'N/A' ? `<img class="poster" src="${t.Poster}">` : ''}
+      ${t.poster ? `<img class="poster" src="${t.poster}">` : ''}
       <div class="meta">
         <h1></h1>
-        <div class="chips">
-          ${t.imdbRating !== 'N/A' ? `<span class="chip">★ ${t.imdbRating}</span>` : ''}
-          ${t.Genre !== 'N/A' ? t.Genre.split(', ').map(g => `<span class="chip">${g}</span>`).join('') : ''}
-          ${t.Runtime !== 'N/A' ? `<span class="chip">${t.Runtime}</span>` : ''}
-          ${t.totalSeasons ? `<span class="chip">${t.totalSeasons} season${t.totalSeasons > 1 ? 's' : ''}</span>` : ''}
-        </div>
+        <div class="chips"></div>
         <p class="overview"></p>
         <div class="actions"></div>
       </div>`
-    head.querySelector('h1').textContent = `${t.Title} (${(t.Year || '').slice(0, 4)})`
-    head.querySelector('.overview').textContent = t.Plot || ''
+    head.querySelector('h1').textContent = cur.name
+    head.querySelector('.overview').textContent = t.description || ''
+    const seasons = [...new Set(eps.map(v => v.season))]
+    for (const c of [t.imdbRating && `★ ${t.imdbRating}`, ...(t.genres || []), t.runtime, seasons.length && `${seasons.length} season${seasons.length > 1 ? 's' : ''}`]) {
+      if (!c) continue
+      const chip = document.createElement('span')
+      chip.className = 'chip'
+      chip.textContent = c
+      head.querySelector('.chips').append(chip)
+    }
     $('title').innerHTML = ''
     $('title').append(head)
 
     const actions = head.querySelector('.actions')
+    const last = watchHistory().find(h => h.id === id)
     if (type === 'movie') {
       const b = document.createElement('button')
       b.className = 'play'
@@ -132,43 +151,49 @@ async function openTitle (imdb) {
       b.onclick = () => play({ s: 0, e: 0 })
       actions.append(b)
     } else {
-      const n = Math.max(1, +t.totalSeasons || 1)
+      if (last) { // resume where you left off
+        const b = document.createElement('button')
+        b.className = 'play'
+        b.textContent = `▶ Continue ${epTag(last.s, last.e)}`
+        b.onclick = () => play({ s: last.s, e: last.e })
+        actions.append(b)
+      }
       const sel = document.createElement('select')
-      for (let i = 1; i <= n; i++) sel.append(new Option(`Season ${i}`, i))
-      sel.onchange = () => loadEps(imdb, +sel.value)
+      for (const n of seasons) sel.append(new Option(`Season ${n}`, n))
+      sel.value = last?.s ?? seasons[0]
+      sel.onchange = () => renderEps(+sel.value)
       actions.append(sel)
       const list = document.createElement('div')
       list.id = 'eps'
       list.className = 'eps'
       $('title').append(list)
-      loadEps(imdb, 1)
+      renderEps(+sel.value)
     }
     status('')
+    return true
   } catch (e) { status(`Title: ${e.message}`) }
 }
 
-async function loadEps (imdb, season) {
+function renderEps (season) {
   const list = $('eps')
-  list.innerHTML = '<p class="muted pad">Loading episodes…</p>'
-  try {
-    const { Episodes } = await omdb(`i=${imdb}&Season=${season}`)
-    list.innerHTML = ''
-    for (const ep of Episodes || []) {
-      const el = document.createElement('div')
-      el.className = 'ep'
-      el.innerHTML = `
-        ${ep.Poster && ep.Poster !== 'N/A' ? `<img loading="lazy" src="${ep.Poster}">` : '<div class="still"></div>'}
-        <div class="epmeta">
-          <b>${ep.Episode}. ${ep.Title || ''}</b>
-          <span class="muted">${[ep.Runtime, ep.Released].filter(v => v && v !== 'N/A').join(' · ')}</span>
-          <p></p>
-        </div>`
-      el.querySelector('p').textContent = ep.Plot || ''
-      el.onclick = () => play({ s: season, e: +ep.Episode })
-      list.append(el)
-    }
-    if (!(Episodes || []).length) list.innerHTML = '<p class="muted pad">No episodes.</p>'
-  } catch (e) { list.innerHTML = `<p class="muted pad">Episodes: ${e.message}</p>` }
+  list.innerHTML = ''
+  const seen = watched()
+  for (const ep of cur.eps.filter(v => v.season === season)) {
+    const el = document.createElement('div')
+    el.className = 'ep' + (seen.has(`${cur.imdb}:${ep.season}:${ep.episode}`) ? ' seen' : '')
+    el.innerHTML = `
+      ${ep.thumbnail ? `<img loading="lazy" src="${ep.thumbnail}">` : '<div class="still"></div>'}
+      <div class="epmeta">
+        <b></b>
+        <span class="muted">${ep.released ? ep.released.slice(0, 10) : ''}</span>
+        <p></p>
+      </div>`
+    el.querySelector('b').textContent = `${ep.episode}. ${ep.name || ''}`
+    el.querySelector('p').textContent = ep.overview || ep.description || ''
+    el.onclick = () => play({ s: season, e: ep.episode })
+    list.append(el)
+  }
+  if (!list.children.length) list.innerHTML = '<p class="muted pad">No episodes.</p>'
 }
 
 // ---------- player: embed hosts + P2P ----------
@@ -183,7 +208,16 @@ const needsImdb = () => true
 
 function play (info) {
   cur = { ...cur, ...info }
-  $('ptitle').textContent = cur.name + (cur.s ? `  S${String(cur.s).padStart(2, '0')}E${String(cur.e).padStart(2, '0')}` : '')
+  const i = cur.eps.findIndex(v => v.season === cur.s && v.episode === cur.e)
+  $('ptitle').textContent = cur.name + (cur.s ? `  ${epTag(cur.s, cur.e)}${cur.eps[i]?.name ? ' · ' + cur.eps[i].name : ''}` : '')
+  for (const [btn, ep] of [[$('prev'), cur.eps[i - 1]], [$('next'), cur.eps[i + 1]]]) {
+    btn.hidden = !cur.s
+    btn.disabled = !ep
+    btn.onclick = () => play({ s: ep.season, e: ep.episode })
+  }
+  const entry = { id: cur.imdb, type: cur.type, name: cur.name, poster: cur.poster, s: cur.s, e: cur.e }
+  localStorage.history = JSON.stringify([entry, ...watchHistory().filter(h => h.id !== cur.imdb)].slice(0, 20))
+  if (cur.s) localStorage.watched = JSON.stringify([...watched().add(`${cur.imdb}:${cur.s}:${cur.e}`)])
   show('player')
   setSource('embed')
   renderServers()
@@ -201,9 +235,10 @@ function renderServers () {
     else {
       b.onclick = () => {
         embed.src = h.url(cur)
+        localStorage.host = h.name // the host that worked last time is tried first next time
         for (const x of bar.children) x.classList.toggle('on', x === b)
       }
-      first ??= b
+      if (!first || h.name === localStorage.host) first = b
     }
     bar.append(b)
   }
@@ -222,7 +257,7 @@ function setSource (src) {
 }
 $('tab-embed').onclick = () => setSource('embed')
 $('tab-p2p').onclick = () => setSource('p2p')
-$('back').onclick = () => cur ? openTitle(cur.imdb) : loadHome()
+$('back').onclick = () => cur ? openTitle(cur.type, cur.imdb) : loadHome()
 $('logo').onclick = loadHome
 
 // ---------- P2P (WebTorrent) ----------
