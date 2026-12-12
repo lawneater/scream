@@ -6,6 +6,8 @@
   --text: #e8eaed;
   --muted: #9aa0a6;
   --accent: #7c5cff;
+  color-scheme: dark; /* dark native controls: scrollbars, select menus */
+  scrollbar-color: var(--line) transparent;
 }
 
 * { box-sizing: border-box; }
