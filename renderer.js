@@ -304,7 +304,7 @@ const langName = code => lang(code)?.[1] || code // VidSync takes the English na
 // Each host says which id it takes (`id: 'imdb' | 'tmdb'`) and how it reads language:
 //   audio → VidSync `dubLang` (English name); WebStreamr (German only) finds German releases
 //   subs  → VidSync `subtitle` (English name), Vidsrc `ds_lang` (ISO code)
-// Kept to three servers (quality over quantity): Vidsrc and VidSync for everything, WebStreamr for German.
+// Few servers, the best ones (quality over quantity): VidStuck, Vidsrc and VidSync for everything, WebStreamr for German.
 //
 // Aegis Shield: VidSync's anti-bot walls an embedded Electron with "Automated Browser Detected" — its
 // bot-detect reads the Electron fingerprint, so a spoofed UA alone does not clear it. `?aegis=bypass`
@@ -317,6 +317,8 @@ const langName = code => lang(code)?.[1] || code // VidSync takes the English na
 const AEGIS = '?aegis=bypass'
 
 const HOSTS = [
+  // VidStuck: best in the server test (5/5 titles, mostly 1080p), so it's tried first
+  { group: 'sub', name: 'VidStuck', id: 'tmdb', url: c => vidstuck(c) },
   { group: 'sub', name: 'Vidsrc', id: 'imdb',
     url: c => `https://vidsrc.me/embed/${c.s ? `tv/${c.imdb}/${c.s}/${c.e}` : `movie/${c.imdb}`}${pref('subs') !== 'off' ? `?ds_lang=${pref('subs')}` : ''}` },
   { group: 'sub', name: 'VidSync', id: 'tmdb',
@@ -326,7 +328,10 @@ const HOSTS = [
   { group: 'dub', name: 'WebStreamr', id: 'imdb', lang: 'de', url: germanEmbed },
   { group: 'dub', name: 'VidSync', id: 'tmdb',
     url: c => qs(vidsync(c), { dubLang: langName(pref('audio')), ...(pref('subs') !== 'off' && { subtitle: langName(pref('subs')) }) }) },
+  { group: 'dub', name: 'VidStuck', id: 'tmdb', url: c => qs(vidstuck(c), { dubLang: pref('audio'), dubType: 1 }) },
 ]
+// VidStuck: TMDB ids; dubs by ISO code (`dubLang=de&dubType=1`)
+const vidstuck = c => `https://vidstuck.cc/embed/${c.s ? `tv/${c.tmdb}/${c.s}/${c.e}` : `movie/${c.tmdb}`}`
 
 // VidSync: TMDB ids, and the aegis flag that gets an embedded Electron past its shield
 const vidsync = c => `https://vidsync.pro/embed/${c.s ? `tv/${c.tmdb}/${c.s}/${c.e}` : `movie/${c.tmdb}`}${AEGIS}`

@@ -128,7 +128,7 @@ dialog::backdrop { background: rgba(10, 8, 18, .7); }
   margin-top: -62px; /* slides under the translucent top bar */
   display: flex;
   align-items: flex-end;
-  padding: 0 var(--gutter) 40px;
+  padding: 110px var(--gutter) 40px; /* clear of the top bar on short windows */
   background: var(--panel) center 20% / cover no-repeat;
 }
 .hero::before {

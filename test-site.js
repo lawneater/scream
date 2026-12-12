@@ -60,15 +60,15 @@ const VIDEOS = [ep(0, 1, 'Special'), ep(1, 1, 'Pilot'), ep(1, 2, 'Cat in the Bag
   const prefs = async (audio, subs) => { await page.click('#settingsbtn'); await page.selectOption('#pref-audio', audio); await page.selectOption('#pref-subs', subs); await page.click('#settings .primary') }
 
   await page.click('#eps .ep:nth-child(2)') // S01E02 — fresh profile: native audio, English subs → first SUB server
-  await page.waitForFunction(() => document.getElementById('embed').src === 'https://vidsrc.me/embed/tv/tt0903747/1/2?ds_lang=en')
+  await page.waitForFunction(() => document.getElementById('embed').src === 'https://vidstuck.cc/embed/tv/1396/1/2')
   assert.match(await ptitle(), /S01E02 · Cat in the Bag/)
-  assert.deepStrictEqual(await page.$$eval('#servers .srow', r => r.map(x => x.textContent)), ['Original audioVidsrcVidSync'], 'no Dubbed row on Original audio')
+  assert.deepStrictEqual(await page.$$eval('#servers .srow', r => r.map(x => x.textContent)), ['Original audioVidStuckVidsrcVidSync'], 'no Dubbed row on Original audio')
   assert.strictEqual(await page.$$eval('#pref-audio option', o => o.length), 15, 'audio: Native + 14 dubbed languages')
   assert.strictEqual(await page.$$eval('#pref-subs option', o => o.length), 33, 'subtitles: Off + all 32 languages')
-  console.log('ok — episode plays on SUB/Vidsrc with English subs:', await src())
+  console.log('ok — episode plays on the first server, VidStuck:', await src())
 
   await page.click('#next')
-  await page.waitForFunction(() => document.getElementById('embed').src.endsWith('/2/1?ds_lang=en'))
+  await page.waitForFunction(() => document.getElementById('embed').src.endsWith('/tv/1396/2/1'))
   assert(await page.$eval('#next', b => b.disabled), 'no next: S02E02 has not aired')
   await page.click('#prev'); await page.click('#prev')
   assert.match(await ptitle(), /S01E01/)

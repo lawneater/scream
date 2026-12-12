@@ -48,6 +48,7 @@ function createWindow () {
     icon: path.join(__dirname, 'icon.ico'),
     webPreferences: { preload: path.join(__dirname, 'preload.js') }
   })
+  win.removeMenu() // no File/Edit/View bar: the app is a player now, not a dev tool
   filterSubtitles(win.webContents)
   win.loadFile('index.html')
 }
