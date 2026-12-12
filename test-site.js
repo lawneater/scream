@@ -3,8 +3,8 @@ const { _electron } = require('playwright')
 const os = require('os'), path = require('path'), fs = require('fs')
 const assert = require('assert')
 
-const P = 'data:image/gif;base64,R0lGODlhAQABAAAAACw='
 const BG = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7' // a real 1px gif
+const P = BG // posters must load: titles whose poster fails are hidden by default
 const MOVIE = { id: 'tt1727824', type: 'movie', name: 'Sintel', poster: P, releaseInfo: '2010', moviedb_id: 45745 }
 const SHOW = { id: 'tt0903747', type: 'series', name: 'Breaking Bad', poster: P, releaseInfo: '2008–2013', moviedb_id: 1396 }
 const ep = (season, episode, name) => ({ season, episode, name, released: '2008-01-20T00:00:00.000Z', thumbnail: P, overview: name })
@@ -29,11 +29,11 @@ const VIDEOS = [ep(0, 1, 'Special'), ep(1, 1, 'Pilot'), ep(1, 2, 'Cat in the Bag
           return new Response(JSON.stringify({ streams }), { headers: { 'content-type': 'application/json', 'access-control-allow-origin': '*' } })
         }
         if (!u.includes('v3-cinemeta.strem.io')) return net.fetch(req, { bypassCustomProtocolHandlers: true })
-        if (u.endsWith('still-404.jpg')) return new Response('', { status: 404 })
+        if (u.includes('-404.jpg')) return new Response('', { status: 404 })
         let json
         if (u.includes('/meta/series/')) json = { meta: { ...SHOW, description: 'chemistry', genres: ['Crime'], imdbRating: '9.5', background: BG, videos: VIDEOS } }
         else if (u.includes('/meta/movie/')) json = { meta: { ...MOVIE, description: 'dragon', genres: ['Animation'] } }
-        else if (u.includes('search=')) json = { metas: u.includes('/movie/') ? [MOVIE, { ...MOVIE, id: 'tt0000002', name: 'Sintel 2' }] : [SHOW] }
+        else if (u.includes('search=')) json = { metas: u.includes('/movie/') ? [MOVIE, { ...MOVIE, id: 'tt0000002', name: 'Sintel 2' }, { ...MOVIE, id: 'tt0000003', name: 'No Cover', poster: 'https://v3-cinemeta.strem.io/poster-404.jpg' }] : [SHOW] }
         else json = { metas: [u.includes('/series/') ? SHOW : MOVIE] }
         return new Response(JSON.stringify(json), { headers: { 'content-type': 'application/json', 'access-control-allow-origin': '*' } })
       })
@@ -51,18 +51,18 @@ const VIDEOS = [ep(0, 1, 'Special'), ep(1, 1, 'Pilot'), ep(1, 2, 'Cat in the Bag
 
   await page.click('#home .row:nth-child(2) .card') // Popular Series
   await page.waitForSelector('#eps .ep')
-  assert.strictEqual(await page.$$eval('#title select option', o => o.length), 2, 'specials dropped')
-  await page.selectOption('#title select', '2')
+  assert.strictEqual(await page.$$eval('#title .seasons button', o => o.length), 2, 'specials dropped')
+  await page.click('#title .seasons button[data-season="2"]')
   await page.waitForFunction(bg => { const i = document.querySelector('#eps .ep img'); return i && i.src === bg && i.naturalWidth > 0 }, BG)
   console.log('ok — missing still (404) falls back to the show backdrop')
-  await page.selectOption('#title select', '1')
+  await page.click('#title .seasons button[data-season="1"]')
   const server = name => page.click(`#servers >> text="${name}"`)
-  const prefs = async (audio, subs) => { await page.click('#langbtn'); await page.selectOption('#pref-audio', audio); await page.selectOption('#pref-subs', subs); await page.click('#langbtn') }
+  const prefs = async (audio, subs) => { await page.click('#settingsbtn'); await page.selectOption('#pref-audio', audio); await page.selectOption('#pref-subs', subs); await page.click('#settings .primary') }
 
   await page.click('#eps .ep:nth-child(2)') // S01E02 — fresh profile: native audio, English subs → first SUB server
   await page.waitForFunction(() => document.getElementById('embed').src === 'https://vidsrc.me/embed/tv/tt0903747/1/2?ds_lang=en')
   assert.match(await ptitle(), /S01E02 · Cat in the Bag/)
-  assert.deepStrictEqual(await page.$$eval('#servers .srow', r => r.map(x => x.textContent)), ['SUBVidsrcVidSync'], 'no DUB row on Native audio')
+  assert.deepStrictEqual(await page.$$eval('#servers .srow', r => r.map(x => x.textContent)), ['Original audioVidsrcVidSync'], 'no Dubbed row on Original audio')
   assert.strictEqual(await page.$$eval('#pref-audio option', o => o.length), 15, 'audio: Native + 14 dubbed languages')
   assert.strictEqual(await page.$$eval('#pref-subs option', o => o.length), 33, 'subtitles: Off + all 32 languages')
   console.log('ok — episode plays on SUB/Vidsrc with English subs:', await src())
@@ -103,8 +103,15 @@ const VIDEOS = [ep(0, 1, 'Special'), ep(1, 1, 'Pilot'), ep(1, 2, 'Cat in the Bag
   await page.fill('#q', 'breaking')
   await page.click('#search')
   await page.waitForSelector('#results .card:nth-child(3)')
+  await page.waitForFunction(() => document.querySelectorAll('#results .card').length === 3) // the cover-less one drops out
   assert.deepStrictEqual(await page.$$eval('#results .cap', c => c.map(x => x.firstChild.textContent)), ['Sintel', 'Breaking Bad', 'Sintel 2'])
-  console.log('ok — search: movies and series alternate')
+  console.log('ok — search: movies and series alternate, titles without a poster hidden')
+  await page.click('#settingsbtn'); await page.click('#pref-hideposterless'); await page.click('#settings .primary')
+  await page.waitForSelector('#results .card .ph')
+  assert.strictEqual(await page.textContent('#results .card .ph'), 'No Cover', 'setting off → title tile instead')
+  await page.click('#settingsbtn'); await page.click('#pref-hideposterless'); await page.click('#settings .primary')
+  await page.waitForFunction(() => document.querySelectorAll('#results .card').length === 3)
+  console.log('ok — "Hide titles without a poster" setting switches between hidden and a title tile')
 
   await page.click('#results .card:nth-child(1)')
   await page.waitForSelector('#title .play')
@@ -130,6 +137,18 @@ const VIDEOS = [ep(0, 1, 'Special'), ep(1, 1, 'Pilot'), ep(1, 2, 'Cat in the Bag
   await page.waitForSelector('#title .play')
   assert.strictEqual(await page.textContent('#title .play'), '▶ Watch again')
   console.log('ok — after a restart: Watched Movies row, ✓ badges, "Watch again"')
+
+  await page.click('#logo')
+  await page.waitForSelector('#home .row .card .remove')
+  await page.hover('#home .row:nth-child(2) .card')
+  await page.click('#home .row:nth-child(2) .card .remove') // Watched Movies: Sintel's ×
+  assert.deepStrictEqual((await page.$$eval('#home .row h2', h => h.map(x => x.textContent))).slice(0, 2), ['Continue Watching', 'Popular Movies'], 'Watched Movies row gone')
+  assert(!(await page.$eval('#home .row:nth-child(2) .card', c => c.classList.contains('seen'))), 'its ✓ is gone too')
+  page.once('dialog', d => d.accept())
+  await page.click('#settingsbtn'); await page.click('#clearhistory'); await page.click('#settings .primary')
+  await page.waitForFunction(() => document.querySelector('#home .row h2')?.textContent === 'Popular Movies')
+  assert.deepStrictEqual(JSON.parse(await page.evaluate(() => localStorage.history)), [], 'history cleared')
+  console.log('ok — remove one title from history, then clear it all')
 
   await app.close()
   fs.rmSync(profile, { recursive: true, force: true })

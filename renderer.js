@@ -25,6 +25,11 @@ async function cm (path) {
 const stored = (k, d) => { try { return JSON.parse(localStorage[k]) } catch { return d } }
 const watchHistory = () => stored('history', [])
 const watched = () => new Set(stored('watched', []))
+// forget one title (its resume point and every ✓ on it), or everything when no id is given
+function forget (id) {
+  localStorage.history = JSON.stringify(id ? watchHistory().filter(h => h.id !== id) : [])
+  localStorage.watched = JSON.stringify(id ? [...watched()].filter(k => !k.startsWith(id + ':')) : [])
+}
 
 // ---------- home: catalogue rows ----------
 const ROWS = [
@@ -36,52 +41,102 @@ const ROWS = [
   ['Drama Series', 'catalog/series/top/genre=Drama'],
 ]
 
-function row (title, items) {
+function row (title, items, history = false) {
   const sec = document.createElement('section')
   sec.className = 'row'
   const h = document.createElement('h2')
   h.textContent = title
   const cards = document.createElement('div')
   cards.className = 'cards'
-  for (const m of items) cards.append(card(m))
+  for (const m of items) cards.append(card(m, history))
   sec.append(h, cards)
   return sec
 }
 
+// titles without a cover: hidden (default) or shown as a title tile, from Settings
+const hidePosterless = () => localStorage.pref_hideposterless !== '0'
+
 async function loadHome () {
   show('home')
-  $('home').innerHTML = ''
+  const home = $('home'), rows = document.createElement('div')
+  rows.className = 'rows'
+  home.replaceChildren(rows)
   const hist = watchHistory()
   const shows = hist.filter(h => h.type === 'series'), films = hist.filter(h => h.type === 'movie')
-  if (shows.length) $('home').append(row('Continue Watching', shows))
-  if (films.length) $('home').append(row('Watched Movies', films))
+  if (shows.length) rows.append(row('Continue Watching', shows, true))
+  if (films.length) rows.append(row('Watched Movies', films, true))
   status('Loading…')
-  const rows = await Promise.allSettled(ROWS.map(([, path]) => cm(path)))
-  rows.forEach((r, i) => {
+  const results = await Promise.allSettled(ROWS.map(([, path]) => cm(path)))
+  results.forEach((r, i) => {
     const items = r.status === 'fulfilled' ? r.value.metas.filter(m => m.poster) : []
-    if (items.length) $('home').append(row(ROWS[i][0], items))
+    if (items.length) rows.append(row(ROWS[i][0], items))
   })
-  const failed = rows.find(r => r.status === 'rejected')
-  status(failed ? `Some rows failed: ${failed.reason.message}` : '')
+  const failed = results.find(r => r.status === 'rejected')
+  status(failed ? `Some rows didn't load: ${failed.reason.message}` : '')
+  // the hero: what you were last watching, else the most popular movie
+  const top = hist[0] || (results[0].status === 'fulfilled' && results[0].value.metas[0])
+  if (top) hero(top, !!hist[0]).then(h => h && home.prepend(h)).catch(() => {})
+}
+
+async function hero (m, resuming) {
+  const { meta: t } = await cm(`meta/${m.type}/${m.id}`)
+  if (!t.background || !$('title').hidden || $('home').hidden) return null // no picture, or you already moved on
+  const el = document.createElement('section')
+  el.className = 'hero'
+  el.style.backgroundImage = `url("${t.background}")`
+  el.innerHTML = '<div><p class="kicker"></p><h1></h1><p class="blurb"></p><div class="actions"></div></div>'
+  el.querySelector('.kicker').textContent = resuming ? 'Pick up where you left off' : 'Most popular right now'
+  el.querySelector('h1').textContent = t.name
+  el.querySelector('.blurb').textContent = t.description || ''
+  const go = Object.assign(document.createElement('button'), { className: 'play' })
+  go.textContent = resuming && m.s ? `▶ Continue ${epTag(m.s, m.e)}` : '▶ Play'
+  go.onclick = () => openTitle(m.type, m.id).then(ok => ok && play(m.s ? { s: m.s, e: m.e } : { s: 0, e: 0 }))
+  const more = Object.assign(document.createElement('button'), { textContent: 'Details' })
+  more.onclick = () => openTitle(m.type, m.id)
+  el.querySelector('.actions').append(go, more)
+  return el
 }
 
 // m: a Cinemeta meta ({ id, type, name, poster, releaseInfo }) or a history entry (same + s, e)
-function card (m) {
+function card (m, history = false) {
   const el = document.createElement('div')
   el.className = 'card' + (m.type === 'movie' && watched().has(`${m.id}:0:0`) ? ' seen' : '')
+  el.dataset.id = m.id
   const img = document.createElement('img')
   img.loading = 'lazy'
   img.src = m.poster
   img.alt = m.name || ''
-  // the image server has no cover for many obscure titles (404): show a title tile instead of a blank box
-  img.onerror = () => img.replaceWith(Object.assign(document.createElement('div'), { className: 'ph', textContent: m.name || '' }))
+  // the image server has no cover for many obscure titles (404): drop the card (Settings default) or show a title tile
+  img.onerror = () => {
+    if (!hidePosterless()) return img.replaceWith(Object.assign(document.createElement('div'), { className: 'ph', textContent: m.name || '' }))
+    const sec = el.closest('.row'), cards = el.parentElement
+    el.remove()
+    if (sec && !cards.children.length) sec.remove()
+  }
   const cap = document.createElement('div')
   cap.className = 'cap'
-  cap.textContent = m.name || ''
+  cap.textContent = (m.name || '').replace(/ \(\d{4}\)$/, '') // history entries carry the year in the name
   const yr = document.createElement('span')
   yr.textContent = m.s ? epTag(m.s, m.e) : (m.releaseInfo || '').slice(0, 4)
   cap.append(yr)
   el.append(img, cap)
+  if (history) { // remove from history: the title leaves this row and loses its ✓ marks
+    const x = Object.assign(document.createElement('button'), { className: 'remove', title: `Remove ${cap.firstChild.textContent} from your history` })
+    x.setAttribute('aria-label', x.title)
+    x.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>'
+    x.onclick = e => {
+      e.stopPropagation()
+      forget(m.id)
+      for (const c of document.querySelectorAll(`.card[data-id="${m.id}"]`)) c.classList.remove('seen')
+      const sec = el.closest('.row'), cards = el.parentElement
+      el.remove()
+      if (!cards.children.length) sec.remove()
+      status(`Removed ${cap.firstChild.textContent} from your history`)
+    }
+    el.append(x)
+  }
+  el.tabIndex = 0
+  el.onkeydown = e => { if (e.key === 'Enter') el.onclick() }
   el.onclick = () => m.s
     ? openTitle(m.type, m.id).then(ok => ok && play({ s: m.s, e: m.e })) // continue watching: straight back in
     : openTitle(m.type, m.id)
@@ -102,22 +157,21 @@ async function doSearch () {
     const items = Array.from({ length: n }, (_, i) => [movies.metas[i], series.metas[i]]).flat().filter(m => m?.poster)
     $('results').innerHTML = ''
     const h = document.createElement('h2')
-    h.textContent = `Results for “${q}”`
+    h.textContent = items.length ? `Results for “${q}”` : `Nothing found for “${q}”. Check the spelling or try the original title.`
     const cards = document.createElement('div')
     cards.className = 'cards wrap'
     for (const m of items) cards.append(card(m))
     $('results').append(h, cards)
     show('results')
-    status(items.length ? '' : 'No results')
+    status('')
   } catch (e) { status(`Search: ${e.message}`) }
 }
-$('search').onclick = doSearch
-$('q').onkeydown = e => { if (e.key === 'Enter') doSearch() }
+$('searchform').onsubmit = e => { e.preventDefault(); $('q').blur(); doSearch() }
 
 // ---------- title page ----------
 async function openTitle (type, id) {
   show('title')
-  $('title').innerHTML = '<p class="muted pad">Loading…</p>'
+  $('title').innerHTML = '<p class="empty">Loading…</p>'
   try {
     const { meta: t } = await cm(`meta/${type}/${id}`)
     const year = (t.releaseInfo || t.year || '').slice(0, 4)
@@ -127,29 +181,27 @@ async function openTitle (type, id) {
       .sort((a, b) => a.season - b.season || a.episode - b.episode)
     cur = { type, imdb: id, tmdb: t.moviedb_id, name: `${t.name} (${year})`, poster: t.poster, background: t.background, eps }
 
-    const head = document.createElement('div')
+    const head = document.createElement('section')
     head.className = 'detail'
-    if (t.background) head.style.backgroundImage = `linear-gradient(90deg, var(--bg) 25%, rgba(11,13,16,.6)), url("${t.background}")`
+    if (t.background) head.style.backgroundImage = `url("${t.background}")`
     head.innerHTML = `
-      ${t.poster ? `<img class="poster" src="${t.poster}" onerror="this.remove()">` : ''}
+      ${t.poster ? `<img class="poster" src="${t.poster}" alt="" onerror="this.remove()">` : ''}
       <div class="meta">
         <h1></h1>
-        <div class="chips"></div>
+        <div class="facts"></div>
         <p class="overview"></p>
         <div class="actions"></div>
       </div>`
-    head.querySelector('h1').textContent = cur.name
+    head.querySelector('h1').textContent = t.name
     head.querySelector('.overview').textContent = t.description || ''
     const seasons = [...new Set(eps.map(v => v.season))]
-    for (const c of [t.imdbRating && `★ ${t.imdbRating}`, ...(t.genres || []), t.runtime, seasons.length && `${seasons.length} season${seasons.length > 1 ? 's' : ''}`]) {
-      if (!c) continue
-      const chip = document.createElement('span')
-      chip.className = 'chip'
-      chip.textContent = c
-      head.querySelector('.chips').append(chip)
+    const facts = [[t.imdbRating && `★ ${t.imdbRating}`, 'rating'], [year], [t.runtime],
+      [seasons.length && `${seasons.length} season${seasons.length > 1 ? 's' : ''}`], [(t.genres || []).slice(0, 3).join(', ')]]
+    for (const [text, cls] of facts) {
+      if (!text) continue
+      head.querySelector('.facts').append(Object.assign(document.createElement('span'), { textContent: text, className: cls || '' }))
     }
-    $('title').innerHTML = ''
-    $('title').append(head)
+    $('title').replaceChildren(head)
 
     const actions = head.querySelector('.actions')
     const last = watchHistory().find(h => h.id === id)
@@ -160,23 +212,32 @@ async function openTitle (type, id) {
       b.onclick = () => play({ s: 0, e: 0 })
       actions.append(b)
     } else {
-      if (last) { // resume where you left off
-        const b = document.createElement('button')
-        b.className = 'play'
-        b.textContent = `▶ Continue ${epTag(last.s, last.e)}`
-        b.onclick = () => play({ s: last.s, e: last.e })
-        actions.append(b)
+      const b = document.createElement('button')
+      b.className = 'play'
+      const start = last || eps[0]
+      b.textContent = last ? `▶ Continue ${epTag(last.s, last.e)}` : '▶ Play from the start'
+      b.onclick = () => play(last ? { s: last.s, e: last.e } : { s: start.season, e: start.episode })
+      if (start) actions.append(b)
+      // season tabs: every season one tap away, the last watched one open
+      const tabs = document.createElement('div')
+      tabs.className = 'seasons'
+      tabs.setAttribute('role', 'tablist')
+      for (const n of seasons) {
+        const t = Object.assign(document.createElement('button'), { textContent: `Season ${n}` })
+        t.dataset.season = n
+        t.setAttribute('role', 'tab')
+        t.onclick = () => {
+          for (const x of tabs.children) x.classList.toggle('on', x === t)
+          renderEps(n)
+        }
+        tabs.append(t)
       }
-      const sel = document.createElement('select')
-      for (const n of seasons) sel.append(new Option(`Season ${n}`, n))
-      sel.value = last?.s ?? seasons[0]
-      sel.onchange = () => renderEps(+sel.value)
-      actions.append(sel)
       const list = document.createElement('div')
       list.id = 'eps'
       list.className = 'eps'
-      $('title').append(list)
-      renderEps(+sel.value)
+      $('title').append(tabs, list)
+      const open = [...tabs.children].find(x => +x.dataset.season === (last?.s ?? seasons[0])) || tabs.firstChild
+      open?.onclick()
     }
     status('')
     return true
@@ -194,7 +255,7 @@ function renderEps (season) {
       <img loading="lazy" alt="">
       <div class="epmeta">
         <b></b>
-        <span class="muted">${ep.released ? ep.released.slice(0, 10) : ''}</span>
+        <span class="when">${ep.released ? new Date(ep.released).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : ''}</span>
         <p></p>
       </div>`
     el.querySelector('b').textContent = `${ep.episode}. ${ep.name || ''}`
@@ -205,9 +266,11 @@ function renderEps (season) {
     img.onerror = nextSrc
     nextSrc()
     el.onclick = () => play({ s: season, e: ep.episode })
+    el.tabIndex = 0
+    el.onkeydown = e => { if (e.key === 'Enter') el.onclick() }
     list.append(el)
   }
-  if (!list.children.length) list.innerHTML = '<p class="muted pad">No episodes.</p>'
+  if (!list.children.length) list.innerHTML = '<p class="empty">No episodes have aired in this season yet.</p>'
 }
 
 // ---------- player: embed hosts + P2P ----------
@@ -323,7 +386,7 @@ function renderServers () {
   for (const group of ['sub', ...(dubWanted ? ['dub'] : [])]) {
     const row = document.createElement('div')
     row.className = 'srow'
-    row.innerHTML = `<span class="glabel">${group.toUpperCase()}</span>`
+    row.innerHTML = `<span class="glabel">${group === 'sub' ? 'Original audio' : 'Dubbed'}</span>`
     for (const h of HOSTS.filter(h => h.group === group && (!h.lang || h.lang === pref('audio')))) {
       const b = document.createElement('button')
       b.textContent = h.name
@@ -370,13 +433,25 @@ for (const k of ['audio', 'subs']) {
 // subtitles offer Off plus all of them (the subtitle mesh is much wider than the dub set).
 {
   const audio = $('pref-audio'), subs = $('pref-subs')
-  audio.append(new Option('Native (original)', 'native'))
+  audio.append(new Option('Original (no dub)', 'native'))
   for (const [code, name, , dub] of LANGS) if (dub) audio.append(new Option(name, code))
   subs.append(new Option('Off', 'off'))
   for (const [code, name] of LANGS) subs.append(new Option(name, code))
   audio.value = pref('audio'); subs.value = pref('subs')
 }
-$('langbtn').onclick = () => { $('langpanel').hidden = !$('langpanel').hidden }
+$('settingsbtn').onclick = () => $('settings').showModal()
+$('clearhistory').onclick = () => {
+  if (!confirm('Clear your whole watch history on this device? Continue Watching, Watched Movies and every ✓ go away. This can\'t be undone.')) return
+  forget()
+  status('Watch history cleared')
+  if (!$('home').hidden) loadHome()
+}
+$('pref-hideposterless').checked = hidePosterless()
+$('pref-hideposterless').onchange = e => {
+  localStorage.pref_hideposterless = e.target.checked ? '1' : '0'
+  if (!$('home').hidden) loadHome()
+  else if (!$('results').hidden) doSearch()
+}
 
 function setSource (src) {
   $('tab-embed').classList.toggle('on', src === 'embed')

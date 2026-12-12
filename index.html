@@ -1,63 +1,103 @@
 <!doctype html>
+<html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
 <title>Scream</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&display=swap">
 <link rel="stylesheet" href="styles.css">
 <body>
-  <header>
-    <span id="logo" title="home">SCREAM</span>
-    <input id="q" placeholder="search movies & tv">
-    <button id="search">Search</button>
-    <button id="langbtn" title="language preferences">🌐<span> Language</span></button>
-    <div id="langpanel" hidden>
-      <label>Audio <select id="pref-audio"></select></label>
-      <label>Subtitles <select id="pref-subs"></select></label>
-      <p class="muted" id="langnote">Dub tracks: VidSync; German also WebStreamr. Subtitles: every provider.</p>
-    </div>
+  <header class="top">
+    <button id="logo" class="wordmark" title="Home">scream</button>
+    <form id="searchform" class="search" role="search">
+      <input id="q" type="search" placeholder="Search movies and series" autocomplete="off" enterkeyhint="search">
+      <button id="search" type="submit">Search</button>
+    </form>
+    <button id="settingsbtn" class="iconbtn" title="Settings" aria-haspopup="dialog">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Zm8.1-2.4.1-1.1-.1-1.1 2-1.6-2-3.4-2.4 1a8 8 0 0 0-1.9-1.1L15.4 2h-3.9l-.4 2.6a8 8 0 0 0-1.9 1.1l-2.4-1-2 3.4 2 1.6-.1 1.1.1 1.1-2 1.6 2 3.4 2.4-1c.6.5 1.2.8 1.9 1.1l.4 2.6h3.9l.4-2.6c.7-.3 1.3-.6 1.9-1.1l2.4 1 2-3.4-2-1.6Z"/></svg>
+      <span>Settings</span>
+    </button>
   </header>
+
+  <dialog id="settings">
+    <form method="dialog" class="sheet">
+      <h2>Settings</h2>
+      <label class="field">Audio language
+        <select id="pref-audio"></select>
+        <small>Picking a language other than Original adds a Dubbed row to the player. Most titles are only dubbed into a few languages.</small>
+      </label>
+      <label class="field">Subtitles
+        <select id="pref-subs"></select>
+      </label>
+      <label class="switch">
+        <input type="checkbox" id="pref-hideposterless">
+        <span>Hide titles without a poster</span>
+      </label>
+      <div class="field">Watch history
+        <small>Kept only on this device. Remove single titles with the × on their poster, or clear everything.</small>
+        <button type="button" id="clearhistory" class="danger">Clear watch history</button>
+      </div>
+      <button class="primary" value="done">Done</button>
+    </form>
+  </dialog>
 
   <main>
     <div id="home"></div>
-
     <div id="results" hidden></div>
-
     <div id="title" hidden></div>
 
     <div id="player" hidden>
       <div class="stage">
-        <iframe id="embed" allowfullscreen allow="autoplay; encrypted-media"></iframe>
+        <iframe id="embed" allowfullscreen allow="autoplay; encrypted-media; fullscreen"></iframe>
         <video id="video" controls hidden></video>
       </div>
-      <div class="bar">
-        <button id="back">← Back</button>
-        <span id="ptitle"></span>
-        <button id="prev" title="previous episode" hidden>⏮ Prev</button>
-        <button id="next" title="next episode" hidden>Next ⏭</button>
-        <span class="tabs">
+      <div class="deck">
+        <div class="nowplaying">
+          <button id="back" class="ghost" title="Back to the title">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5 8 12l7 7"/></svg>
+          </button>
+          <h1 id="ptitle"></h1>
+          <div class="epnav">
+            <button id="prev" class="ghost" title="Previous episode" hidden>Previous</button>
+            <button id="next" class="ghost" title="Next episode" hidden>Next episode</button>
+          </div>
+        </div>
+        <div id="servers"></div>
+        <div class="sourcemode">
           <button id="tab-embed" class="tab on">Streams</button>
-          <button id="tab-p2p" class="tab">P2P</button>
-        </span>
-      </div>
-      <div id="servers"></div>
-      <div id="p2p" hidden>
-        <input id="magnet" placeholder="magnet:?xt=urn:btih:...">
-        <button id="play">Play</button>
-        <span id="stats"></span>
-        <label>Audio <select id="audio" disabled></select></label>
-        <label>Sub file <input type="file" id="subfile" accept=".srt,.vtt"></label>
-        <input id="suburl" placeholder=".srt/.vtt URL">
-        <button id="subload">Load sub</button>
-        <details>
-          <summary>Mirrors (subs / audio)</summary>
-          <textarea id="mirrors" rows="4" placeholder="one URL per line, tried in order"></textarea>
-          <button id="mirrorload">Subs from first working mirror</button>
-          <button id="audiomirrorload">Audio from first working mirror</button>
-        </details>
+          <button id="tab-p2p" class="tab">Torrent</button>
+        </div>
+        <div id="p2p" hidden>
+          <div class="p2prow">
+            <input id="magnet" placeholder="Paste a magnet link">
+            <button id="play" class="primary">Play</button>
+          </div>
+          <span id="stats" class="muted"></span>
+          <div class="p2prow">
+            <label>Audio track <select id="audio" disabled></select></label>
+            <label>Subtitle file <input type="file" id="subfile" accept=".srt,.vtt"></label>
+          </div>
+          <div class="p2prow">
+            <input id="suburl" placeholder="Subtitle link (.srt or .vtt)">
+            <button id="subload">Load subtitles</button>
+          </div>
+          <details>
+            <summary>Mirrors for subtitles and audio</summary>
+            <textarea id="mirrors" rows="4" placeholder="One link per line, tried in order"></textarea>
+            <div class="p2prow">
+              <button id="mirrorload">Subtitles from first working mirror</button>
+              <button id="audiomirrorload">Audio from first working mirror</button>
+            </div>
+          </details>
+        </div>
       </div>
     </div>
   </main>
 
-  <div id="status"></div>
+  <div id="status" role="status"></div>
   <script src="subfilter.js"></script>
   <script src="renderer.js"></script>
 </body>
+</html>
