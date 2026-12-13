@@ -204,11 +204,14 @@ const epTag = (s, e) => `S${String(s).padStart(2, '0')}E${String(e).padStart(2, 
 // full metas (genres + production country), fetched once per title and cached. Language = the first country's language
 // (Recommend.langOf).
 const GENRES = ['Action', 'Adventure', 'Animation', 'Anime', 'Biography', 'Comedy', 'Crime', 'Documentary', 'Drama', 'Family', 'Fantasy',
-  'History', 'Horror', 'Mystery', 'Romance', 'Sci-Fi', 'Sport', 'Thriller', 'War', 'Western', 'Reality-TV', 'Talk-Show', 'Game-Show']
-const SERIES_ONLY = new Set(['Reality-TV', 'Talk-Show', 'Game-Show'])
+  'History', 'Horror', 'K-Drama', 'Mystery', 'Romance', 'Sci-Fi', 'Sport', 'Thriller', 'War', 'Western', 'Reality-TV', 'Talk-Show', 'Game-Show']
+const SERIES_ONLY = new Set(['Reality-TV', 'Talk-Show', 'Game-Show', 'K-Drama'])
 const { langOf, genresOf } = Recommend
-// Anime is ours (Animation from Japan, Recommend.genresOf): the catalogue is asked for Animation, the rest filtered here
-const serverGenre = g => g === 'Anime' ? 'Animation' : g
+// genres of our own (Recommend.genresOf): the catalogue is asked for the genre that holds most of them, the rest
+// filtered here. Cinemeta's Romance series are a quarter Korean, its Drama ones under 3 %.
+// shortcut: K-dramas outside Romance (Squid Game) show up in search but not on the Series page; fetch both if missed
+const OWN_GENRES = { Anime: 'Animation', 'K-Drama': 'Romance' }
+const serverGenre = g => OWN_GENRES[g] || g
 
 const metaCache = new Map()
 function fullMeta (m) {
@@ -454,7 +457,7 @@ function suggestEmpty () {
   if (recent.length) nodes.push(label('Recent searches'), ...recent.map(r => textOpt(r, CLOCK, () => runSearch(r), '', true)))
   nodes.push(label('Browse by genre'))
   const chips = Object.assign(document.createElement('li'), { className: 'chips', role: 'presentation' })
-  for (const g of GENRES.filter(g => !SERIES_ONLY.has(g))) {
+  for (const g of GENRES.filter(g => !SERIES_ONLY.has(g) || OWN_GENRES[g])) {
     const c = opt(Object.assign(document.createElement('span'), { className: 'chip', textContent: g }), () => {
       qbox.value = ''
       Object.assign(filt, { genre: g, lang: '' })

@@ -28,10 +28,14 @@
   }
   // the language of a title = its first production country's (Cinemeta has no language field); unknown → Other
   const langOf = m => { const c = String(m?.country || '').split(',')[0].trim(); return c ? COUNTRY_LANG[c] || 'Other' : '' }
-  // Cinemeta has no Anime genre: animation whose first country is Japan counts as one (co-productions like The Grinch don't)
+  // Cinemeta has neither Anime nor K-Drama: animation whose first country is Japan counts as anime (co-productions like
+  // The Grinch don't), a scripted series whose first country is South Korea as a K-drama
+  const UNSCRIPTED = ['Animation', 'Documentary', 'Reality-TV', 'Talk-Show', 'Game-Show']
   const genresOf = m => {
-    const g = m?.genres || m?.genre || []
-    return g.includes('Animation') && !g.includes('Anime') && langOf(m) === 'Japanese' ? [...g, 'Anime'] : g
+    const g = m?.genres || m?.genre || [], l = langOf(m)
+    if (g.includes('Animation') && l === 'Japanese' && !g.includes('Anime')) return [...g, 'Anime']
+    if (g.length && l === 'Korean' && m.type === 'series' && !g.some(x => UNSCRIPTED.includes(x) || x === 'K-Drama')) return [...g, 'K-Drama']
+    return g
   }
   const yearOf = m => parseInt(String(m?.releaseInfo || m?.year || '').slice(0, 4), 10) || 0
   const ratingOf = m => parseFloat(m?.imdbRating) || 0
