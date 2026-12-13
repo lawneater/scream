@@ -34,6 +34,7 @@ const VIDEOS = [ep(0, 1, 'Special'), ep(1, 1, 'Pilot'), ep(1, 2, 'Cat in the Bag
         if (u.includes('/meta/series/')) json = { meta: { ...SHOW, description: 'chemistry', genres: ['Crime'], imdbRating: '9.5', background: BG, videos: VIDEOS } }
         else if (u.includes('/meta/movie/')) json = { meta: { ...MOVIE, description: 'dragon', genres: ['Animation'] } }
         else if (u.includes('search=')) json = { metas: u.includes('/movie/') ? [MOVIE, { ...MOVIE, id: 'tt0000002', name: 'Sintel 2' }, { ...MOVIE, id: 'tt0000003', name: 'No Cover', poster: 'https://v3-cinemeta.strem.io/poster-404.jpg' }] : [SHOW] }
+        else if (u.includes('genre=Crime')) json = { metas: [SHOW, { ...SHOW, id: 'tt0000003', name: 'Better Call Saul' }] }
         else json = { metas: [u.includes('/series/') ? SHOW : MOVIE] }
         return new Response(JSON.stringify(json), { headers: { 'content-type': 'application/json', 'access-control-allow-origin': '*' } })
       })
@@ -132,17 +133,20 @@ const VIDEOS = [ep(0, 1, 'Special'), ep(1, 1, 'Pilot'), ep(1, 2, 'Cat in the Bag
   await page.waitForSelector('#home .row .card')
   assert.deepStrictEqual((await page.$$eval('#home .row h2', h => h.map(x => x.textContent))).slice(0, 2), ['Continue Watching', 'Watched Movies'])
   assert(await page.$eval('#home .row:nth-child(2) .card', c => c.classList.contains('seen')), 'watched badge on the movie')
-  assert(await page.$eval('#home .row:nth-child(3) .card', c => c.classList.contains('seen')), 'badge in catalogue rows too')
+  // Recommended: the watched show's genre (Crime) → its top titles, minus the ones already watched
+  assert.strictEqual(await page.textContent('#home .row:nth-child(3) h2'), 'Recommended for You')
+  assert.deepStrictEqual(await page.$$eval('#home .row:nth-child(3) .cap', c => c.map(x => x.firstChild.textContent)), ['Better Call Saul'])
+  assert(await page.$eval('#home .row:nth-child(4) .card', c => c.classList.contains('seen')), 'badge in catalogue rows too')
   await page.click('#home .row:nth-child(2) .card')
   await page.waitForSelector('#title .play')
   assert.strictEqual(await page.textContent('#title .play'), '▶ Watch again')
-  console.log('ok — after a restart: Watched Movies row, ✓ badges, "Watch again"')
+  console.log('ok — after a restart: Watched Movies + Recommended rows, ✓ badges, "Watch again"')
 
   await page.click('#logo')
   await page.waitForSelector('#home .row .card .remove')
   await page.hover('#home .row:nth-child(2) .card')
   await page.click('#home .row:nth-child(2) .card .remove') // Watched Movies: Sintel's ×
-  assert.deepStrictEqual((await page.$$eval('#home .row h2', h => h.map(x => x.textContent))).slice(0, 2), ['Continue Watching', 'Popular Movies'], 'Watched Movies row gone')
+  assert.deepStrictEqual((await page.$$eval('#home .row h2', h => h.map(x => x.textContent))).slice(0, 2), ['Continue Watching', 'Recommended for You'], 'Watched Movies row gone')
   assert(!(await page.$eval('#home .row:nth-child(2) .card', c => c.classList.contains('seen'))), 'its ✓ is gone too')
   page.once('dialog', d => d.accept())
   await page.click('#settingsbtn'); await page.click('#clearhistory'); await page.click('#settings .primary')

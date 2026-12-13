@@ -66,7 +66,8 @@ async function loadHome () {
   if (shows.length) rows.append(row('Continue Watching', shows, true))
   if (films.length) rows.append(row('Watched Movies', films, true))
   status('Loading…')
-  const results = await Promise.allSettled(ROWS.map(([, path]) => cm(path)))
+  const [results, recs] = await Promise.all([Promise.allSettled(ROWS.map(([, path]) => cm(path))), recommended(hist).catch(() => [])])
+  if (recs.length) rows.append(row('Recommended for You', recs))
   results.forEach((r, i) => {
     const items = r.status === 'fulfilled' ? r.value.metas.filter(m => m.poster) : []
     if (items.length) rows.append(row(ROWS[i][0], items))
@@ -76,6 +77,23 @@ async function loadHome () {
   // the hero: what you were last watching, else the most popular movie
   const top = hist[0] || (results[0].status === 'fulfilled' && results[0].value.metas[0])
   if (top) hero(top, !!hist[0]).then(h => h && home.prepend(h)).catch(() => {})
+}
+
+// Recommended: the favourite genres in your last 10 titles (by type), then the top titles of those genres you haven't
+// watched, mixed so one genre doesn't fill the row. Cinemeta only, nothing leaves the device but the catalogue requests.
+async function recommended (hist) {
+  if (!hist.length) return []
+  const metas = (await Promise.allSettled(hist.slice(0, 10).map(h => cm(`meta/${h.type}/${h.id}`))))
+    .filter(r => r.status === 'fulfilled').map(r => r.value.meta)
+  const score = {}
+  for (const m of metas) for (const g of m.genres || []) score[`${m.type}/${g}`] = (score[`${m.type}/${g}`] || 0) + 1
+  const top = Object.entries(score).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k]) => k.split('/'))
+  const seen = new Set(hist.map(h => h.id))
+  const lists = (await Promise.allSettled(top.map(([type, g]) => cm(`catalog/${type}/top/genre=${encodeURIComponent(g)}`))))
+    .map(r => r.status === 'fulfilled' ? r.value.metas.filter(m => m.poster && !seen.has(m.id)) : [])
+  const out = new Map()
+  for (let i = 0; out.size < 30 && lists.some(l => l[i]); i++) for (const l of lists) if (l[i]) out.set(l[i].id, l[i])
+  return [...out.values()]
 }
 
 async function hero (m, resuming) {
