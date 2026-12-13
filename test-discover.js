@@ -27,6 +27,10 @@ const P = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAE
     }
     protocol.handle('https', req => {
       const u = decodeURIComponent(req.url)
+      if (u.includes('baby-beamup')) { // the Netflix lists: 20 of each type, Kids 10 more (the same 2 overlap)
+        const type = u.includes('/series/') ? 'series' : 'movie', kids = u.includes('/nfk')
+        return new Response(JSON.stringify({ metas: all[type].slice(kids ? 18 : 0, kids ? 30 : 20) }), { headers: { 'content-type': 'application/json', 'access-control-allow-origin': '*' } })
+      }
       if (!u.includes('cinemeta')) return net.fetch(req, { bypassCustomProtocolHandlers: true })
       const type = u.includes('/series/') ? 'series' : 'movie'
       let json
@@ -97,6 +101,26 @@ const P = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAE
   await page.click('#tabs button[data-tab="series"]')
   await page.waitForFunction(() => document.getElementById('btitle').textContent === 'Series' && document.querySelector('#bcards .cap')?.firstChild.textContent.startsWith('Show'))
   console.log('ok — Series page')
+
+  // Netflix tab: both lists merged without repeats; type, tag and language filters; the box searches tags too
+  await page.click('#tabs button[data-tab="netflix"]')
+  await page.waitForFunction(() => document.getElementById('ncount').textContent === '60 titles')
+  await page.click('#n-type button[data-type="series"]')
+  assert.strictEqual(await page.textContent('#ncount'), '30 of 60')
+  await page.fill('#n-q', 'kdrama') // series from South Korea (country index 1), all scripted in the mock
+  const kd = await page.$$eval('#ncards .cap', c => c.map(x => x.firstChild.textContent))
+  assert(kd.length && kd.every(n => n.startsWith('Show') && +n.split(' ')[1] % 4 === 1), 'kdrama: ' + kd)
+  await page.click('#n-clear')
+  assert.strictEqual(await page.textContent('#ncount'), '60 titles')
+  await page.selectOption('#n-genre', 'Crime')
+  assert(await page.$$eval('#ncards .card', c => c.length) > 0)
+  await page.selectOption('#n-lang', 'French')
+  const fr = await page.$$eval('#ncards .cap', c => c.map(x => +x.firstChild.textContent.split(' ')[1]))
+  assert(fr.every(i => i % 4 === 2), 'French = country index 2: ' + fr)
+  await page.click('#n-clear')
+  await page.click('#ncards .card')
+  await page.waitForSelector('#title .thumbs')
+  console.log('ok — Netflix tab: merged lists, type, tag search (kdrama), genre + language, opens a title')
 
   // a history → Top Picks + Because you watched; a like and a dismiss change them
   await page.evaluate(() => {

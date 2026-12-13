@@ -12,7 +12,7 @@ const status = m => {
 const sayName = () => window.__name || ''
 
 // ---------- views ----------
-const VIEWS = ['home', 'discover', 'browse', 'results', 'title', 'player']
+const VIEWS = ['home', 'discover', 'browse', 'netflix', 'results', 'title', 'player']
 let cur = null // current title: { type, id, imdb, name, s, e }
 
 function show (v) {
@@ -872,9 +872,70 @@ $('b-clear').onclick = () => { Object.assign(bst, { genre: '', year: '', lang: '
 $('bmore').onclick = () => loadBrowse()
 new IntersectionObserver(es => { if (es.some(e => e.isIntersecting) && !$('browse').hidden) loadBrowse() }, { rootMargin: '800px' }).observe($('bsentinel'))
 
+// ---------- Netflix: what's trending there ----------
+// The Streaming Catalogs add-on (keyless, like Cinemeta): Netflix + Netflix Kids, ~100 titles per list and no paging,
+// so every filter runs here. Its entries carry genres + country, so our own tags (Anime, K-Drama) work too.
+const NFX = 'https://7a82163c306e-stremio-netflix-catalog-addon.baby-beamup.club'
+const nst = { type: 'all', genre: '', lang: '', q: '' }
+let nfx = { t: 0, p: null }
+function netflixTitles () {
+  if (nfx.p && Date.now() - nfx.t < 15 * 60e3) return nfx.p
+  const p = Promise.allSettled(['movie/nfx', 'series/nfx', 'movie/nfk', 'series/nfk'].map(l => fetch(`${NFX}/catalog/${l}.json`).then(r => {
+    if (!r.ok) throw new Error(`HTTP ${r.status}`)
+    return r.json()
+  }))).then(rs => {
+    if (rs.every(r => r.status === 'rejected')) throw rs[0].reason
+    return interleave(rs.map(r => r.status === 'fulfilled' ? r.value.metas || [] : []))
+  })
+  nfx = { t: Date.now(), p }
+  p.catch(() => { nfx = { t: 0, p: null } })
+  return p
+}
+
+async function openNetflix () {
+  show('netflix')
+  setTab('netflix')
+  if (!$('ncards').children.length) $('nnote').textContent = 'Loading…'
+  try { renderNetflix(await netflixTitles()) } catch (e) { $('nnote').textContent = `Couldn't load the Netflix list: ${e.message}` }
+}
+
+// the search box matches every word against the title, the tags and the language; tags also without their
+// punctuation, so "kdrama" finds K-Drama and "scifi" Sci-Fi
+const nhay = m => norm([m.name, ...genresOf(m), ...genresOf(m).map(g => g.replace(/[^a-z0-9]/gi, '')), langOf(m)].join(' '))
+function renderNetflix (all) {
+  if ($('netflix').hidden) return
+  const byType = all.filter(m => nst.type === 'all' || m.type === nst.type)
+  const words = norm(nst.q).split(' ').filter(Boolean)
+  const list = byType.filter(m => (!nst.genre || genresOf(m).includes(nst.genre)) && (!nst.lang || langOf(m) === nst.lang) &&
+    words.every(w => nhay(m).includes(w)))
+  // options: the tags and languages this list holds, most common first (the picked one always stays)
+  const opts = (f, picked) => {
+    const c = {}
+    for (const m of byType) for (const v of f(m)) c[v] = (c[v] || 0) + 1
+    const ks = Object.keys(c).sort((a, b) => c[b] - c[a] || a.localeCompare(b))
+    if (picked && !c[picked]) ks.unshift(picked)
+    return ks.map(k => [k, c[k] ? `${k} (${c[k]})` : k])
+  }
+  fillSelect($('n-genre'), 'Any genre', opts(genresOf, nst.genre), nst.genre)
+  fillSelect($('n-lang'), 'Any language', opts(m => [langOf(m)].filter(Boolean), nst.lang), nst.lang)
+  for (const b of document.querySelectorAll('#n-type button')) b.classList.toggle('on', b.dataset.type === nst.type)
+  $('n-genre').parentElement.classList.toggle('set', !!nst.genre)
+  $('n-lang').parentElement.classList.toggle('set', !!nst.lang)
+  $('n-clear').hidden = nst.type === 'all' && !nst.genre && !nst.lang && !nst.q
+  $('ncount').textContent = list.length === all.length ? `${all.length} titles` : `${list.length} of ${all.length}`
+  $('nnote').textContent = list.length ? '' : 'Nothing matches these filters.'
+  $('ncards').replaceChildren(...list.map(m => card(m)))
+}
+const setNetflix = (k, v) => { nst[k] = v; netflixTitles().then(renderNetflix, () => {}) }
+for (const b of document.querySelectorAll('#n-type button')) b.onclick = () => setNetflix('type', b.dataset.type)
+$('n-q').oninput = e => setNetflix('q', e.target.value)
+$('n-genre').onchange = e => setNetflix('genre', e.target.value)
+$('n-lang').onchange = e => setNetflix('lang', e.target.value)
+$('n-clear').onclick = () => { $('n-q').value = ''; Object.assign(nst, { type: 'all', genre: '', lang: '', q: '' }); setNetflix('q', '') }
+
 // header tabs
 for (const b of document.querySelectorAll('#tabs button')) {
-  b.onclick = () => ({ home: loadHome, discover: openDiscover, movie: () => openBrowse('movie'), series: () => openBrowse('series') })[b.dataset.tab]()
+  b.onclick = () => ({ home: loadHome, discover: openDiscover, movie: () => openBrowse('movie'), series: () => openBrowse('series'), netflix: openNetflix })[b.dataset.tab]()
 }
 
 // ---------- title page ----------

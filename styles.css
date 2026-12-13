@@ -281,7 +281,9 @@ dialog::backdrop { background: rgba(10, 8, 18, .7); }
 .moodgrid h2 { margin: 0 0 10px; padding: 0 var(--gutter); font: 700 22px/1.2 var(--display); }
 
 /* Movies / Series */
-#browse { padding: 12px 0 40px; }
+#browse, #netflix { padding: 12px 0 40px; }
+#nnote { padding: 0 var(--gutter); }
+#n-q { border-radius: 999px; padding: 7px 14px; width: 240px; }
 .bhead { display: flex; align-items: baseline; gap: 14px; padding: 0 var(--gutter) 8px; }
 .bhead h1 { margin: 0; font: 800 34px/1.1 var(--display); letter-spacing: -.02em; }
 #bnote { padding: 0 var(--gutter); }
@@ -449,6 +451,9 @@ dialog::backdrop { background: rgba(10, 8, 18, .7); }
   /* filters: one row that scrolls sideways; the selects say "Any genre" etc. themselves */
   .filters { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-bottom: 10px; }
   .filters > * { flex: none; }
+  #netflix .filters { flex-wrap: wrap; }
+  #n-q { order: -1; width: 100%; } /* the search box gets its own line above the scrolling filters */
+  .tabs button { font-size: 13px; padding: 6px 4px; }
   .pick > span { display: none; }
   .thumb span { display: none; }
   .bhead h1 { font-size: 26px; }

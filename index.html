@@ -19,7 +19,7 @@
   <header class="top">
     <button id="logo" class="wordmark" title="Home">scream</button>
     <nav id="tabs" class="tabs" aria-label="Sections">
-      <button data-tab="home" class="on" aria-current="page">Home</button><button data-tab="discover">Discover</button><button data-tab="movie">Movies</button><button data-tab="series">Series</button>
+      <button data-tab="home" class="on" aria-current="page">Home</button><button data-tab="discover">Discover</button><button data-tab="movie">Movies</button><button data-tab="series">Series</button><button data-tab="netflix">Netflix</button>
     </nav>
     <form id="searchform" class="search" role="search">
       <input id="q" type="search" placeholder="Search movies and series" autocomplete="off" enterkeyhint="search"
@@ -80,6 +80,20 @@
       <p id="bnote" class="muted"></p>
       <div id="bsentinel"></div>
       <button id="bmore" class="more" hidden>Load more</button>
+    </div>
+    <div id="netflix" hidden>
+      <div class="bhead"><h1>Trending on Netflix</h1><span id="ncount" class="muted"></span></div>
+      <div class="filters">
+        <div id="n-type" class="seg" role="group" aria-label="Type">
+          <button data-type="all" class="on">All</button><button data-type="movie">Movies</button><button data-type="series">Series</button>
+        </div>
+        <input id="n-q" type="search" placeholder="Title or tag (anime, kdrama…)" autocomplete="off" aria-label="Search Netflix by title or tag">
+        <label class="pick"><span>Genre</span><select id="n-genre"></select></label>
+        <label class="pick"><span>Language</span><select id="n-lang"></select></label>
+        <button id="n-clear" class="ghost" hidden>Clear filters</button>
+      </div>
+      <div id="ncards" class="cards wrap"></div>
+      <p id="nnote" class="muted"></p>
     </div>
     <div id="results" hidden>
       <div class="filters">
