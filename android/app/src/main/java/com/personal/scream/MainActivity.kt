@@ -5,6 +5,7 @@ import android.content.pm.ActivityInfo
 import android.os.Bundle
 import android.view.View
 import android.view.ViewGroup
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -41,6 +42,10 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         window.statusBarColor = 0xff0b0d10.toInt()
         window.navigationBarColor = 0xff0b0d10.toInt()
+        openPage()
+    }
+
+    private fun openPage() {
         web = WebView(this).apply {
             setBackgroundColor(0xff0b0d10.toInt())
             settings.javaScriptEnabled = true
@@ -67,6 +72,16 @@ class MainActivity : Activity() {
         // the app's own page is the only thing the top frame may show (embeds try top.location = ad)
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) =
             request.isForMainFrame && request.url.host != host
+
+        // The page's process died (out of memory after a long browse, or killed in the background). Unhandled, Android
+        // kills the whole app with it: drop the dead WebView and start the page again instead (history is in localStorage).
+        override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+            if (fullscreen != null) chrome.onHideCustomView()
+            (view.parent as? ViewGroup)?.removeView(view)
+            view.destroy()
+            if (!isFinishing) openPage()
+            return true
+        }
     }
 
     inner class Chrome : WebChromeClient() {

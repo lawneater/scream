@@ -420,11 +420,32 @@ dialog::backdrop { background: rgba(10, 8, 18, .7); }
 
 /* ---------- phones ---------- */
 @media (max-width: 700px) {
-  :root { --poster: 112px; }
-  body { font-size: 15px; }
-  .top { flex-wrap: wrap; gap: 8px 10px; padding-top: 10px; padding-bottom: 10px; }
-  .search { order: 3; flex-basis: 100%; max-width: none; }
-  .tabs { order: 4; flex-basis: 100%; overflow-x: auto; scrollbar-width: none; }
+  :root { --poster: 112px; --tabbar: 58px; }
+  body { font-size: 15px; padding-bottom: calc(var(--tabbar) + env(safe-area-inset-bottom)); }
+  /* header: one row (logo, search, settings), solid so rows don't show through; the sections move to a bottom tab bar */
+  .top { gap: 10px; padding-top: 10px; padding-bottom: 10px; background: var(--night); }
+  .wordmark { font-size: 22px; padding: 0; }
+  .search { position: static; } /* suggestions span the whole bar, not just the field */
+  .search input { border-radius: 999px; padding-left: 16px; }
+  .search > button { display: none; } /* the keyboard's search key submits */
+  .suggest { top: 100%; left: 8px; right: 8px; max-height: 70dvh; }
+  .tabs {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 25;
+    height: calc(var(--tabbar) + env(safe-area-inset-bottom));
+    padding: 0 8px env(safe-area-inset-bottom);
+    background: var(--panel); border-top: 1px solid var(--line);
+  }
+  .tabs button { flex: 1; border-radius: 0; font-size: 14px; }
+  .tabs button.on { background: none; color: var(--text); box-shadow: inset 0 2px var(--amber); }
+  #status { bottom: calc(var(--tabbar) + 12px + env(safe-area-inset-bottom)); }
+  /* grids: three posters across, whatever the phone's width */
+  .cards { gap: 10px; }
+  .cards.wrap { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .cap { font-size: 13px; }
+  .cap span { font-size: 12px; }
+  .row h2, #results h2, .moodgrid h2 { font-size: 18px; }
+  .moods { padding-top: 16px; }
+  .moods .surprise { margin-left: 0; }
   /* filters: one row that scrolls sideways; the selects say "Any genre" etc. themselves */
   .filters { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-bottom: 10px; }
   .filters > * { flex: none; }
@@ -435,9 +456,10 @@ dialog::backdrop { background: rgba(10, 8, 18, .7); }
   .iconbtn { margin-left: auto; padding: 8px; }
   .iconbtn span { display: none; }
   input, select, textarea { font-size: 16px; } /* iOS zooms into smaller fields */
-  .hero { min-height: 58vh; margin-top: -108px; padding-bottom: 24px; }
-  .hero .blurb { display: none; }
-  .detail { margin-top: -108px; padding-top: 150px; flex-direction: column; align-items: flex-start; gap: 14px; }
+  .hero { min-height: 58vh; padding-bottom: 34px; }
+  .hero p.blurb { display: none; }
+  .hero h1 { font-size: clamp(34px, 10vw, 48px); }
+  .detail { flex-direction: column; align-items: flex-start; gap: 14px; }
   .detail .poster { display: none; }
   .ep { grid-template-columns: 130px 1fr; gap: 12px; }
   .ep p { -webkit-line-clamp: 2; font-size: 14px; }
