@@ -15,7 +15,11 @@ function patchSubtitleDownloads () {
   const fetch0 = window.fetch
   window.fetch = async function () {
     const res = await fetch0.apply(this, arguments)
-    if (!/vtt|srt|subrip|text\/plain/i.test(res.headers.get('content-type') + res.url)) return res
+    // only real subtitle files: a loose match ("srt" inside a video segment's random token) would hold back a whole
+    // video chunk until it downloaded and read it as text, which stalls playback
+    const path = (res.url || '').split(/[?#]/)[0]
+    if (!/vtt|subrip/i.test(res.headers.get('content-type')) && !/\.(vtt|srt)$/i.test(path)) return res
+    if (+res.headers.get('content-length') > 2e6) return res // subtitle files are kilobytes; anything this big is video
     const text = await res.clone().text()
     const out = filter(text)
     return out === text ? res : new Response(out, { status: res.status, statusText: res.statusText, headers: res.headers })

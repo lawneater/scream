@@ -26,12 +26,16 @@ class XMLHttpRequest { constructor (t) { this.t = t } }
 for (const p of ['responseText', 'response']) Object.defineProperty(XMLHttpRequest.prototype, p, { get () { return this.t }, configurable: true })
 global.XMLHttpRequest = XMLHttpRequest
 const thumbs = 'WEBVTT\n\n00:00:00 --> 00:00:30\nhttps://cdn.example.com/img1.jpg#xywh=0,0,160,67'
-global.fetch = async u => new Response(u.includes('thumb') ? thumbs : srt, { headers: { 'content-type': 'text/vtt' } })
+const video = 'WEBVTT\n\n1\n00:00:01,000 --> 00:00:02,000\nwww.example.com' // stands in for a video chunk whose bytes happen to match
+global.fetch = async u => u.includes('segment')
+  ? new Response(video, { headers: { 'content-type': 'video/mp2t' } }) // a segment whose random token contains "srt"
+  : new Response(u.includes('thumb') ? thumbs : srt, { headers: { 'content-type': 'text/vtt' } })
 patchSubtitleDownloads(); patchSubtitleDownloads() // a second injection must not wrap twice
 ;(async () => {
   assert.strictEqual(new XMLHttpRequest(srt).responseText.trim(), out.trim(), 'XHR text filtered')
   assert.deepStrictEqual(new XMLHttpRequest({ a: 1 }).response, { a: 1 }, 'JSON responses untouched')
   assert.strictEqual((await (await fetch('https://x/subs.vtt')).text()).trim(), out.trim(), 'fetch filtered')
   assert.strictEqual(await (await fetch('https://x/thumbnails.vtt')).text(), thumbs, 'seek-preview images untouched')
+  assert.strictEqual(await (await fetch('https://cdn/seg-aXsrtQ/segment7.ts?t=vtt9')).text(), video, 'video segments pass straight through')
   console.log('ok — injected filter (fetch + XHR)')
 })()
