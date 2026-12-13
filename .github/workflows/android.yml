@@ -12,7 +12,7 @@ jobs:
   build:
     runs-on: ubuntu-latest   # has the Android SDK preinstalled
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Bundle the web UI
         run: |
           mkdir -p android/app/src/main/assets
@@ -27,7 +27,7 @@ jobs:
       - name: Build APK
         working-directory: android
         run: gradle --no-daemon assembleDebug
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: Scream-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
