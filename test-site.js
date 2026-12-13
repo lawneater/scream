@@ -28,6 +28,11 @@ const VIDEOS = [ep(0, 1, 'Special'), ep(1, 1, 'Pilot'), ep(1, 2, 'Cat in the Bag
           const streams = u.includes('tt0903747:1:1.json') ? [{ name: 'WebStreamrMBG\n🇩🇪\n720p', url: 'https://stream.test/hls/master.m3u8?t=1' }] : []
           return new Response(JSON.stringify({ streams }), { headers: { 'content-type': 'application/json', 'access-control-allow-origin': '*' } })
         }
+        // VidSync's audio tracks: German + English for Breaking Bad, English only for Sintel
+        if (u.includes('vidsync.pro/api/v9/datasheet/')) {
+          const audioTracks = (u.includes('/tv/') ? ['en', 'de'] : ['en']).map(language => ({ language }))
+          return new Response(JSON.stringify({ audioTracks }), { headers: { 'content-type': 'application/json', 'access-control-allow-origin': '*' } })
+        }
         if (!u.includes('v3-cinemeta.strem.io')) return net.fetch(req, { bypassCustomProtocolHandlers: true })
         if (u.includes('-404.jpg')) return new Response('', { status: 404 })
         let json
@@ -124,9 +129,12 @@ const VIDEOS = [ep(0, 1, 'Special'), ep(1, 1, 'Pilot'), ep(1, 2, 'Cat in the Bag
   assert(await page.$eval('#next', b => b.hidden), 'no prev/next for movies')
   await server('VidSync')
   assert.strictEqual(await src(), 'https://vidsync.pro/embed/movie/45745?aegis=bypass&subtitle=German')
-  await prefs('de', 'de') // a dub language → the DUB row plays first; Filmpalast has no German for this one → next
-  assert.strictEqual(await src(), 'https://vidsync.pro/embed/movie/45745?aegis=bypass&dubLang=German&subtitle=German')
-  assert(await page.locator('#servers button', { hasText: 'Filmpalast' }).isDisabled(), 'Filmpalast marked empty')
+  await prefs('de', 'de') // no German anywhere for this one: every dub server greys out, the original audio plays
+  await page.waitForFunction(() => document.getElementById('status').textContent === 'No German dub found for this title: playing the original audio')
+  assert.strictEqual(await src(), 'https://vidsync.pro/embed/movie/45745?aegis=bypass&subtitle=German')
+  assert.deepStrictEqual(await page.$$eval('#servers .srow:nth-child(2) button', b => b.map(x => x.disabled)), [true, true, true], 'dub servers marked empty')
+  await prefs('en', 'off') // English is in VidSync's list → its dub server plays it
+  assert.strictEqual(await src(), 'https://vidsync.pro/embed/movie/45745?aegis=bypass&dubLang=English')
   await prefs('native', 'de')
   await server('Vidsrc')
   console.log('ok — movie plays on every server:', await src())

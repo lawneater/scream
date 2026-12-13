@@ -1099,10 +1099,25 @@ const HOSTS = [
   // dubs: the audio language comes from the Language button, so these are one server each, not one per language
   // Filmpalast: German only, a direct stream in our own player (no hoster page, no ads); null when there's none
   { group: 'dub', name: 'Filmpalast', id: 'imdb', lang: 'de', direct: true, url: germanStream },
+  // without the language they play the original audio, so they only get the title when VidSync lists that track
   { group: 'dub', name: 'VidSync', id: 'tmdb',
-    url: c => qs(vidsync(c), { dubLang: langName(pref('audio')), ...(pref('subs') !== 'off' && { subtitle: langName(pref('subs')) }) }) },
-  { group: 'dub', name: 'VidStuck', id: 'tmdb', url: c => qs(vidstuck(c), { dubLang: pref('audio'), dubType: 1 }) },
+    url: async c => await hasDub(c) && qs(vidsync(c), { dubLang: langName(pref('audio')), ...(pref('subs') !== 'off' && { subtitle: langName(pref('subs')) }) }) },
+  { group: 'dub', name: 'VidStuck', id: 'tmdb', url: async c => await hasDub(c) && qs(vidstuck(c), { dubLang: pref('audio'), dubType: 1 }) },
 ]
+// VidSync's datasheet lists every audio track its providers have for a title (CORS *). Codes are ISO, plus
+// variants like ptbr / esla, so a prefix match. 404 = nothing there at all.
+// shortcut: VidStuck is gated by the same list: its streams come from MovieBox, one of VidSync's providers;
+// it may have a dub the list misses, give it its own check if that shows up
+const sheets = new Map()
+function hasDub (c) {
+  const p = c.s ? `tv/${c.tmdb}/${c.s}/${c.e}` : `movie/${c.tmdb}/1/1`
+  if (!sheets.has(p)) {
+    sheets.set(p, fetch(`https://vidsync.pro/api/v9/datasheet/${p}`, { signal: AbortSignal.timeout(20000) })
+      .then(r => r.ok ? r.json() : { audioTracks: [] }).then(j => (j.audioTracks || []).map(a => a.language || ''), () => null))
+  }
+  // a failed lookup (null) doesn't hide the servers: better a dub that may be missing than none
+  return sheets.get(p).then(langs => !langs || langs.some(l => l.startsWith(pref('audio'))))
+}
 // VidStuck: TMDB ids; dubs by ISO code (`dubLang=de&dubType=1`)
 const vidstuck = c => `https://vidstuck.cc/embed/${c.s ? `tv/${c.tmdb}/${c.s}/${c.e}` : `movie/${c.tmdb}`}`
 
@@ -1189,26 +1204,30 @@ function renderServers () {
         b.onclick = async () => {
           for (const x of bar.querySelectorAll('button')) x.classList.toggle('on', x === b)
           if (h.group === 'sub') localStorage.host = h.name // the sub server that worked last time is tried first next time
-          if (!h.direct) {
-            stopDirect()
-            video.hidden = true
-            embed.hidden = false
-            embed.src = h.url(cur)
-            return
-          }
-          // a direct stream is looked up first: say so, and drop the answer if another server or episode was picked
           const at = cur.imdb + cur.s + cur.e
           stopDirect()
           embed.src = 'about:blank'
-          status(`${h.name}: looking for a German stream…`)
-          const url = await h.url(cur)
+          // dub servers check for the language first: say so, and drop the answer if another server or episode was picked
+          const pending = h.url(cur), asked = pending instanceof Promise
+          if (asked) status(`${h.name}: looking for ${langName(pref('audio'))} audio…`)
+          const url = await pending
           if (!b.classList.contains('on') || at !== cur.imdb + cur.s + cur.e) return
-          if (url) { status(''); return playDirect(url) }
-          // none for this title: say so on the button, move on to the next server in the row
+          if (url) {
+            if (asked) status('')
+            if (h.direct) return playDirect(url)
+            video.hidden = true
+            embed.hidden = false
+            embed.src = url
+            return
+          }
+          // not in this language here: say so on the button, move on to the next dub server, else the original audio
           b.disabled = true
-          b.title = 'no German stream for this title'
-          status(`${h.name}: no German stream for this title`)
-          usable.find(([x, xb]) => x.group === h.group && !xb.disabled)?.[1].onclick()
+          b.title = `no ${langName(pref('audio'))} audio for this title`
+          const next = usable.find(([x, xb]) => x.group === h.group && !xb.disabled)
+          if (next) return next[1].onclick()
+          const orig = usable.find(([x]) => x.name === localStorage.host && x.group === 'sub') || usable.find(([x]) => x.group === 'sub')
+          orig?.[1].onclick()
+          status(`No ${langName(pref('audio'))} dub found for this title: playing the original audio`)
         }
         usable.push([h, b])
       }
