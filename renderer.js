@@ -1,6 +1,14 @@
 const $ = id => document.getElementById(id)
 const video = $('video'), embed = $('embed')
-const status = m => { $('status').textContent = m }
+// a message fades after 5 s; progress ("Loading…") stays until the next message replaces it
+let statusTimer
+const status = m => {
+  const el = $('status')
+  clearTimeout(statusTimer)
+  el.textContent = m
+  el.classList.remove('fade')
+  if (m && !m.endsWith('…')) statusTimer = setTimeout(() => el.classList.add('fade'), 5000)
+}
 const sayName = () => window.__name || ''
 
 // ---------- views ----------
@@ -101,6 +109,7 @@ async function hero (m, resuming) {
   if (!t.background || !$('title').hidden || $('home').hidden) return null // no picture, or you already moved on
   const el = document.createElement('section')
   el.className = 'hero'
+  el.dataset.id = m.id
   el.style.backgroundImage = `url("${t.background}")`
   el.innerHTML = '<div><p class="kicker"></p><h1></h1><p class="blurb"></p><div class="actions"></div></div>'
   el.querySelector('.kicker').textContent = resuming ? 'Pick up where you left off' : 'Most popular right now'
@@ -149,6 +158,7 @@ function card (m, history = false) {
       const sec = el.closest('.row'), cards = el.parentElement
       el.remove()
       if (!cards.children.length) sec.remove()
+      document.querySelector(`.hero[data-id="${m.id}"]`)?.remove() // the banner offered to continue it
       status(`Removed ${cap.firstChild.textContent} from your history`)
     }
     el.append(x)

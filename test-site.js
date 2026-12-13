@@ -148,6 +148,8 @@ const VIDEOS = [ep(0, 1, 'Special'), ep(1, 1, 'Pilot'), ep(1, 2, 'Cat in the Bag
   await page.click('#home .row:nth-child(2) .card .remove') // Watched Movies: Sintel's ×
   assert.deepStrictEqual((await page.$$eval('#home .row h2', h => h.map(x => x.textContent))).slice(0, 2), ['Continue Watching', 'Recommended for You'], 'Watched Movies row gone')
   assert(!(await page.$eval('#home .row:nth-child(2) .card', c => c.classList.contains('seen'))), 'its ✓ is gone too')
+  assert.match(await page.textContent('#status'), /^Removed Sintel/)
+  await page.waitForSelector('#status.fade', { state: 'attached', timeout: 7000 }) // the message fades on its own
   page.once('dialog', d => d.accept())
   await page.click('#settingsbtn'); await page.click('#clearhistory'); await page.click('#settings .primary')
   await page.waitForFunction(() => document.querySelector('#home .row h2')?.textContent === 'Popular Movies')

@@ -341,7 +341,9 @@ dialog::backdrop { background: rgba(10, 8, 18, .7); }
   border: 1px solid var(--line);
   font-size: 14px;
   z-index: 30;
+  transition: opacity .4s;
 }
+#status.fade { opacity: 0; pointer-events: none; }
 
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 
