@@ -16,7 +16,7 @@ jobs:
       - name: Bundle the web UI
         run: |
           mkdir -p android/app/src/main/assets
-          cp index.html renderer.js subfilter.js styles.css ad-rules.json android/app/src/main/assets/
+          cp index.html recommend.js renderer.js subfilter.js styles.css ad-rules.json android/app/src/main/assets/
       - uses: actions/setup-java@v4
         with:
           distribution: temurin

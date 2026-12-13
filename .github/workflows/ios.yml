@@ -17,7 +17,7 @@ jobs:
       - name: Bundle the web UI
         run: |
           mkdir -p ios/Web
-          cp index.html renderer.js subfilter.js styles.css ad-rules.json ios/Web/
+          cp index.html recommend.js renderer.js subfilter.js styles.css ad-rules.json ios/Web/
       # Prebuilt release instead of brew, which spends minutes updating itself first.
       - name: Generate Xcode project
         working-directory: ios

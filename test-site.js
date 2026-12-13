@@ -31,8 +31,8 @@ const VIDEOS = [ep(0, 1, 'Special'), ep(1, 1, 'Pilot'), ep(1, 2, 'Cat in the Bag
         if (!u.includes('v3-cinemeta.strem.io')) return net.fetch(req, { bypassCustomProtocolHandlers: true })
         if (u.includes('-404.jpg')) return new Response('', { status: 404 })
         let json
-        if (u.includes('/meta/series/')) json = { meta: { ...SHOW, description: 'chemistry', genres: ['Crime'], imdbRating: '9.5', background: BG, videos: VIDEOS } }
-        else if (u.includes('/meta/movie/')) json = { meta: { ...MOVIE, description: 'dragon', genres: ['Animation'] } }
+        if (u.includes('/meta/series/')) json = { meta: { ...SHOW, description: 'chemistry', genres: ['Crime'], country: 'United States', imdbRating: '9.5', background: BG, videos: VIDEOS } }
+        else if (u.includes('/meta/movie/')) json = { meta: { ...MOVIE, description: 'dragon', genres: ['Animation'], country: 'Netherlands' } }
         else if (u.includes('search=')) json = { metas: u.includes('/movie/') ? [MOVIE, { ...MOVIE, id: 'tt0000002', name: 'Sintel 2' }, { ...MOVIE, id: 'tt0000003', name: 'No Cover', poster: 'https://v3-cinemeta.strem.io/poster-404.jpg' }] : [SHOW] }
         else if (u.includes('genre=Crime')) json = { metas: [SHOW, { ...SHOW, id: 'tt0000003', name: 'Better Call Saul' }] }
         else json = { metas: [u.includes('/series/') ? SHOW : MOVIE] }
@@ -47,7 +47,7 @@ const VIDEOS = [ep(0, 1, 'Special'), ep(1, 1, 'Pilot'), ep(1, 2, 'Cat in the Bag
   const src = async () => { await page.waitForFunction(() => document.getElementById('embed').src !== 'about:blank'); return page.$eval('#embed', e => e.src) }
 
   await page.waitForSelector('#home .row .card')
-  assert.strictEqual(await page.$$eval('#home .row h2', h => h.map(x => x.textContent)).then(t => t[0]), 'Popular Movies')
+  assert.strictEqual(await page.$$eval('#home .row h2', h => h.map(x => x.firstChild.textContent)).then(t => t[0]), 'Popular Movies')
   console.log('ok — home rows:', (await page.$$('#home .row')).length)
 
   await page.click('#home .row:nth-child(2) .card') // Popular Series
@@ -105,8 +105,8 @@ const VIDEOS = [ep(0, 1, 'Special'), ep(1, 1, 'Pilot'), ep(1, 2, 'Cat in the Bag
   await page.click('#search')
   await page.waitForSelector('#results .card:nth-child(3)')
   await page.waitForFunction(() => document.querySelectorAll('#results .card').length === 3) // the cover-less one drops out
-  assert.deepStrictEqual(await page.$$eval('#results .cap', c => c.map(x => x.firstChild.textContent)), ['Sintel', 'Breaking Bad', 'Sintel 2'])
-  console.log('ok — search: movies and series alternate, titles without a poster hidden')
+  assert.deepStrictEqual(await page.$$eval('#results .cap', c => c.map(x => x.firstChild.textContent)), ['Breaking Bad', 'Sintel', 'Sintel 2'])
+  console.log('ok — search: best match first, then movies and series alternate, titles without a poster hidden')
   await page.click('#settingsbtn'); await page.click('#pref-hideposterless'); await page.click('#settings .primary')
   await page.waitForSelector('#results .card .ph')
   assert.strictEqual(await page.textContent('#results .card .ph'), 'No Cover', 'setting off → title tile instead')
@@ -114,7 +114,7 @@ const VIDEOS = [ep(0, 1, 'Special'), ep(1, 1, 'Pilot'), ep(1, 2, 'Cat in the Bag
   await page.waitForFunction(() => document.querySelectorAll('#results .card').length === 3)
   console.log('ok — "Hide titles without a poster" setting switches between hidden and a title tile')
 
-  await page.click('#results .card:nth-child(1)')
+  await page.click('#results .card:nth-child(2)') // Sintel
   await page.waitForSelector('#title .play')
   await page.click('#title .play')
   assert(await page.$eval('#next', b => b.hidden), 'no prev/next for movies')
@@ -131,10 +131,10 @@ const VIDEOS = [ep(0, 1, 'Special'), ep(1, 1, 'Pilot'), ep(1, 2, 'Cat in the Bag
   await app.close();
   ({ app, page } = await start())
   await page.waitForSelector('#home .row .card')
-  assert.deepStrictEqual((await page.$$eval('#home .row h2', h => h.map(x => x.textContent))).slice(0, 2), ['Continue Watching', 'Watched Movies'])
+  assert.deepStrictEqual((await page.$$eval('#home .row h2', h => h.map(x => x.firstChild.textContent))).slice(0, 2), ['Continue Watching', 'Watched Movies'])
   assert(await page.$eval('#home .row:nth-child(2) .card', c => c.classList.contains('seen')), 'watched badge on the movie')
   // Recommended: the watched show's genre (Crime) → its top titles, minus the ones already watched
-  assert.strictEqual(await page.textContent('#home .row:nth-child(3) h2'), 'Recommended for You')
+  assert.strictEqual(await page.$eval('#home .row:nth-child(3) h2', h => h.firstChild.textContent), 'Recommended for You')
   assert.deepStrictEqual(await page.$$eval('#home .row:nth-child(3) .cap', c => c.map(x => x.firstChild.textContent)), ['Better Call Saul'])
   assert(await page.$eval('#home .row:nth-child(4) .card', c => c.classList.contains('seen')), 'badge in catalogue rows too')
   await page.click('#home .row:nth-child(2) .card')
@@ -146,7 +146,7 @@ const VIDEOS = [ep(0, 1, 'Special'), ep(1, 1, 'Pilot'), ep(1, 2, 'Cat in the Bag
   await page.waitForSelector('#home .row .card .remove')
   await page.hover('#home .row:nth-child(2) .card')
   await page.click('#home .row:nth-child(2) .card .remove') // Watched Movies: Sintel's ×
-  assert.deepStrictEqual((await page.$$eval('#home .row h2', h => h.map(x => x.textContent))).slice(0, 2), ['Continue Watching', 'Recommended for You'], 'Watched Movies row gone')
+  assert.deepStrictEqual((await page.$$eval('#home .row h2', h => h.map(x => x.firstChild.textContent))).slice(0, 2), ['Continue Watching', 'Recommended for You'], 'Watched Movies row gone')
   assert(!(await page.$eval('#home .row:nth-child(2) .card', c => c.classList.contains('seen'))), 'its ✓ is gone too')
   assert.match(await page.textContent('#status'), /^Removed Sintel/)
   await page.waitForSelector('#status.fade', { state: 'attached', timeout: 7000 }) // the message fades on its own

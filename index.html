@@ -18,9 +18,14 @@
 <body>
   <header class="top">
     <button id="logo" class="wordmark" title="Home">scream</button>
+    <nav id="tabs" class="tabs" aria-label="Sections">
+      <button data-tab="home" class="on" aria-current="page">Home</button><button data-tab="discover">Discover</button><button data-tab="movie">Movies</button><button data-tab="series">Series</button>
+    </nav>
     <form id="searchform" class="search" role="search">
-      <input id="q" type="search" placeholder="Search movies and series" autocomplete="off" enterkeyhint="search">
+      <input id="q" type="search" placeholder="Search movies and series" autocomplete="off" enterkeyhint="search"
+        role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="suggest">
       <button id="search" type="submit">Search</button>
+      <ul id="suggest" class="suggest" role="listbox" aria-label="Suggestions" hidden></ul>
     </form>
     <button id="settingsbtn" class="iconbtn" title="Settings" aria-haspopup="dialog">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Zm8.1-2.4.1-1.1-.1-1.1 2-1.6-2-3.4-2.4 1a8 8 0 0 0-1.9-1.1L15.4 2h-3.9l-.4 2.6a8 8 0 0 0-1.9 1.1l-2.4-1-2 3.4 2 1.6-.1 1.1.1 1.1-2 1.6 2 3.4 2.4-1c.6.5 1.2.8 1.9 1.1l.4 2.6h3.9l.4-2.6c.7-.3 1.3-.6 1.9-1.1l2.4 1 2-3.4-2-1.6Z"/></svg>
@@ -46,13 +51,50 @@
         <small>Kept only on this device. Remove single titles with the × on their poster, or clear everything.</small>
         <button type="button" id="clearhistory" class="danger">Clear watch history</button>
       </div>
+      <div class="field">Recommendations
+        <small>Built on this device from what you watch, your Like / Not for me on title pages and the titles you dismiss with ×.</small>
+        <button type="button" id="resetrecs">Reset likes and hidden suggestions</button>
+      </div>
       <button class="primary" value="done">Done</button>
     </form>
   </dialog>
 
   <main>
     <div id="home"></div>
-    <div id="results" hidden></div>
+    <div id="discover" hidden></div>
+    <div id="browse" hidden>
+      <div class="bhead"><h1 id="btitle">Movies</h1><span id="bcount" class="muted"></span></div>
+      <div class="filters">
+        <div id="b-sort" class="seg" role="group" aria-label="Sort">
+          <button data-sort="top" class="on">Popular</button><button data-sort="rated">Top rated</button><button data-sort="new">Newest</button>
+        </div>
+        <label class="pick"><span>Genre</span><select id="b-genre"></select></label>
+        <label class="pick"><span>Year</span><select id="b-year"></select></label>
+        <label class="pick"><span>Language</span><select id="b-lang"></select></label>
+        <label class="pick"><span>Rating</span><select id="b-rating">
+          <option value="0">Any rating</option><option value="6">6+</option><option value="7">7+</option><option value="8">8+</option>
+        </select></label>
+        <button id="b-clear" class="ghost" hidden>Clear filters</button>
+      </div>
+      <div id="bcards" class="cards wrap"></div>
+      <p id="bnote" class="muted"></p>
+      <div id="bsentinel"></div>
+      <button id="bmore" class="more" hidden>Load more</button>
+    </div>
+    <div id="results" hidden>
+      <div class="filters">
+        <div id="f-type" class="seg" role="group" aria-label="Type">
+          <button data-type="all" class="on">All</button><button data-type="movie">Movies</button><button data-type="series">Series</button>
+        </div>
+        <label class="pick"><span>Genre</span><select id="f-genre"></select></label>
+        <label class="pick"><span>Language</span><select id="f-lang"></select></label>
+        <button id="f-clear" class="ghost" hidden>Clear filters</button>
+      </div>
+      <h2 id="rhead"></h2>
+      <div id="rcards" class="cards wrap"></div>
+      <p id="rnote" class="muted"></p>
+      <button id="rmore" class="more" hidden>Show more</button>
+    </div>
     <div id="title" hidden></div>
 
     <div id="player" hidden>
@@ -105,6 +147,7 @@
 
   <div id="status" role="status"></div>
   <script src="subfilter.js"></script>
+  <script src="recommend.js"></script>
   <script src="renderer.js"></script>
 </body>
 </html>

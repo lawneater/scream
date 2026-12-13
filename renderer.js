@@ -12,21 +12,37 @@ const status = m => {
 const sayName = () => window.__name || ''
 
 // ---------- views ----------
-const VIEWS = ['home', 'results', 'title', 'player']
+const VIEWS = ['home', 'discover', 'browse', 'results', 'title', 'player']
 let cur = null // current title: { type, id, imdb, name, s, e }
 
 function show (v) {
   for (const x of VIEWS) $(x).hidden = x !== v
   if (v !== 'player') { embed.src = 'about:blank'; video.pause() }
+  if (v === 'results' || v === 'title' || v === 'player') setTab('')
+}
+// the header tabs: Home, Discover, Movies, Series
+function setTab (t) {
+  for (const b of document.querySelectorAll('#tabs button')) {
+    b.classList.toggle('on', b.dataset.tab === t)
+    if (b.dataset.tab === t) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current')
+  }
 }
 
 // ---------- catalogue: Cinemeta (Stremio's public IMDb catalogue; no key, CORS open) ----------
 const CM = 'https://v3-cinemeta.strem.io'
-async function cm (path) {
-  const r = await fetch(`${CM}/${path}.json`)
-  if (!r.ok) throw new Error(`Cinemeta HTTP ${r.status}`)
-  return r.json()
+const cmCache = new Map() // path → { t, p }: 15 minutes, failures not kept
+function cm (path) {
+  const hit = cmCache.get(path)
+  if (hit && Date.now() - hit.t < 15 * 60e3) return hit.p
+  const p = fetch(`${CM}/${path}.json`).then(r => {
+    if (!r.ok) throw new Error(`Cinemeta HTTP ${r.status}`)
+    return r.json()
+  })
+  cmCache.set(path, { t: Date.now(), p })
+  p.catch(() => cmCache.delete(path))
+  return p
 }
+const enc = encodeURIComponent
 
 // watch history, kept only on this device (localStorage, never synced): last played episode per title
 // (Continue Watching, Watched Movies, resume) + every episode/movie played (✓ marks; a movie is <id>:0:0)
@@ -49,14 +65,20 @@ const ROWS = [
   ['Drama Series', 'catalog/series/top/genre=Drama'],
 ]
 
-function row (title, items, history = false) {
+// opts: { dismiss: × hides the title from suggestions, more: [label, onclick] for a link beside the title }
+function row (title, items, history = false, opts = {}) {
   const sec = document.createElement('section')
   sec.className = 'row'
   const h = document.createElement('h2')
   h.textContent = title
+  if (opts.more) {
+    const a = Object.assign(document.createElement('button'), { className: 'seeall', textContent: opts.more[0] })
+    a.onclick = opts.more[1]
+    h.append(a)
+  }
   const cards = document.createElement('div')
   cards.className = 'cards'
-  for (const m of items) cards.append(card(m, history))
+  for (const m of items) cards.append(card(m, history, opts))
   sec.append(h, cards)
   return sec
 }
@@ -74,8 +96,12 @@ async function loadHome () {
   if (shows.length) rows.append(row('Continue Watching', shows, true))
   if (films.length) rows.append(row('Watched Movies', films, true))
   status('Loading…')
-  const [results, recs] = await Promise.all([Promise.allSettled(ROWS.map(([, path]) => cm(path))), recommended(hist).catch(() => [])])
-  if (recs.length) rows.append(row('Recommended for You', recs))
+  setTab('home')
+  const [results, recs] = await Promise.all([Promise.allSettled(ROWS.map(([, path]) => cm(path))), forYou().then(r => r.picks.map(withWhy)).catch(() => [])])
+  if ($('home').hidden) return
+  if (recs.length) rows.append(row('Recommended for You', recs.slice(0, 30), false, { dismiss: true, more: ['More in Discover', openDiscover] }))
+  // the empty search box offers a few of these
+  picks = recs.length ? Object.assign(recs, { recs: true }) : results[0].status === 'fulfilled' ? results[0].value.metas.filter(m => m.poster) : picks
   results.forEach((r, i) => {
     const items = r.status === 'fulfilled' ? r.value.metas.filter(m => m.poster) : []
     if (items.length) rows.append(row(ROWS[i][0], items))
@@ -85,23 +111,6 @@ async function loadHome () {
   // the hero: what you were last watching, else the most popular movie
   const top = hist[0] || (results[0].status === 'fulfilled' && results[0].value.metas[0])
   if (top) hero(top, !!hist[0]).then(h => h && home.prepend(h)).catch(() => {})
-}
-
-// Recommended: the favourite genres in your last 10 titles (by type), then the top titles of those genres you haven't
-// watched, mixed so one genre doesn't fill the row. Cinemeta only, nothing leaves the device but the catalogue requests.
-async function recommended (hist) {
-  if (!hist.length) return []
-  const metas = (await Promise.allSettled(hist.slice(0, 10).map(h => cm(`meta/${h.type}/${h.id}`))))
-    .filter(r => r.status === 'fulfilled').map(r => r.value.meta)
-  const score = {}
-  for (const m of metas) for (const g of m.genres || []) score[`${m.type}/${g}`] = (score[`${m.type}/${g}`] || 0) + 1
-  const top = Object.entries(score).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k]) => k.split('/'))
-  const seen = new Set(hist.map(h => h.id))
-  const lists = (await Promise.allSettled(top.map(([type, g]) => cm(`catalog/${type}/top/genre=${encodeURIComponent(g)}`))))
-    .map(r => r.status === 'fulfilled' ? r.value.metas.filter(m => m.poster && !seen.has(m.id)) : [])
-  const out = new Map()
-  for (let i = 0; out.size < 30 && lists.some(l => l[i]); i++) for (const l of lists) if (l[i]) out.set(l[i].id, l[i])
-  return [...out.values()]
 }
 
 async function hero (m, resuming) {
@@ -125,7 +134,7 @@ async function hero (m, resuming) {
 }
 
 // m: a Cinemeta meta ({ id, type, name, poster, releaseInfo }) or a history entry (same + s, e)
-function card (m, history = false) {
+function card (m, history = false, opts = {}) {
   const el = document.createElement('div')
   el.className = 'card' + (m.type === 'movie' && watched().has(`${m.id}:0:0`) ? ' seen' : '')
   el.dataset.id = m.id
@@ -146,7 +155,24 @@ function card (m, history = false) {
   const yr = document.createElement('span')
   yr.textContent = m.s ? epTag(m.s, m.e) : (m.releaseInfo || '').slice(0, 4)
   cap.append(yr)
+  if (m.why) cap.append(Object.assign(document.createElement('small'), { className: 'why', textContent: m.why }))
   el.append(img, cap)
+  if (opts.dismiss) { // not interested: never suggested again (and counts a little against titles like it)
+    const x = Object.assign(document.createElement('button'), { className: 'remove', title: `Not interested in ${cap.firstChild.textContent}` })
+    x.setAttribute('aria-label', x.title)
+    x.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>'
+    x.onclick = e => {
+      e.stopPropagation()
+      hideRec(m)
+      for (const c of document.querySelectorAll(`.card[data-id="${m.id}"]`)) {
+        const sec = c.closest('.row'), cards = c.parentElement
+        c.remove()
+        if (sec && !cards.children.length) sec.remove()
+      }
+      status(`Won't suggest ${cap.firstChild.textContent} again`)
+    }
+    el.append(x)
+  }
   if (history) { // remove from history: the title leaves this row and loses its ✓ marks
     const x = Object.assign(document.createElement('button'), { className: 'remove', title: `Remove ${cap.firstChild.textContent} from your history` })
     x.setAttribute('aria-label', x.title)
@@ -174,27 +200,676 @@ function card (m, history = false) {
 const epTag = (s, e) => `S${String(s).padStart(2, '0')}E${String(e).padStart(2, '0')}`
 
 // ---------- search ----------
-async function doSearch () {
-  const q = $('q').value.trim()
-  if (!q) return
-  status('Searching…')
+// Cinemeta's search ignores genre= and its results carry neither genres nor a language, so the filters run here on the
+// full metas (genres + production country), fetched once per title and cached. Language = the first country's language
+// (Recommend.langOf).
+const GENRES = ['Action', 'Adventure', 'Animation', 'Biography', 'Comedy', 'Crime', 'Documentary', 'Drama', 'Family', 'Fantasy',
+  'History', 'Horror', 'Mystery', 'Romance', 'Sci-Fi', 'Sport', 'Thriller', 'War', 'Western', 'Reality-TV', 'Talk-Show', 'Game-Show']
+const SERIES_ONLY = new Set(['Reality-TV', 'Talk-Show', 'Game-Show'])
+const { langOf, genresOf } = Recommend
+
+const metaCache = new Map()
+function fullMeta (m) {
+  const k = `${m.type}/${m.id}`
+  if (!metaCache.has(k)) metaCache.set(k, cm(`meta/${k}`).then(r => r.meta, () => null))
+  return metaCache.get(k)
+}
+
+// match quality: exact, starts with, a word starts with, contains, every word in it, else whatever Cinemeta matched
+const norm = s => (s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
+function matchScore (name, q) {
+  const n = norm(name), w = norm(q)
+  if (!w || n === w) return 0
+  if (n.startsWith(w)) return 1
+  if ((' ' + n).includes(' ' + w)) return 2
+  if (n.includes(w)) return 3
+  return w.split(' ').every(t => n.includes(t)) ? 4 : 5
+}
+// best match first; ties keep Cinemeta's order (movies and series alternating, since neither list has popularity data)
+const rank = (items, q) => items.map((m, i) => [matchScore(m.name, q), i, m]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(x => x[2])
+
+const searchCache = new Map()
+function searchBoth (q) {
+  const k = norm(q)
+  if (!searchCache.has(k)) {
+    const p = Promise.allSettled(['movie', 'series'].map(t => cm(`catalog/${t}/top/search=${encodeURIComponent(q)}`))).then(([mv, sr]) => {
+      if (mv.status === 'rejected' && sr.status === 'rejected') throw mv.reason
+      const a = mv.value?.metas || [], b = sr.value?.metas || []
+      return Array.from({ length: Math.max(a.length, b.length) }, (_, i) => [a[i], b[i]]).flat().filter(m => m?.poster)
+    })
+    p.catch(() => searchCache.delete(k))
+    searchCache.set(k, p)
+  }
+  return searchCache.get(k)
+}
+
+// filt: what the results show. With words it filters the search; without, it browses the popular catalogues.
+const filt = { type: 'all', genre: '', lang: '' }
+let found = { q: '', items: [], full: new Map(), browse: false, skip: 0, more: false }
+let searchRun = 0
+
+async function doSearch (q = $('q').value.trim()) {
+  closeSuggest()
+  if (q) rememberSearch(q)
+  const run = ++searchRun
+  status(q ? 'Searching…' : 'Loading…')
+  found = { q, items: [], full: new Map(), browse: !q, skip: 0, more: false }
+  shownIds = null // a new search always redraws (the poster setting may have changed)
   try {
-    const [movies, series] = await Promise.all(['movie', 'series'].map(t => cm(`catalog/${t}/top/search=${encodeURIComponent(q)}`)))
-    // each list is best-match first and has no popularity data to rank on, so alternate them: top movie, top series, ...
-    const n = Math.max(movies.metas.length, series.metas.length)
-    const items = Array.from({ length: n }, (_, i) => [movies.metas[i], series.metas[i]]).flat().filter(m => m?.poster)
-    $('results').innerHTML = ''
-    const h = document.createElement('h2')
-    h.textContent = items.length ? `Results for “${q}”` : `Nothing found for “${q}”. Check the spelling or try the original title.`
-    const cards = document.createElement('div')
-    cards.className = 'cards wrap'
-    for (const m of items) cards.append(card(m))
-    $('results').append(h, cards)
+    if (q) found.items = await searchBoth(q)
+    else await browseMore(run)
+    if (run !== searchRun) return
     show('results')
+    renderResults()
     status('')
-  } catch (e) { status(`Search: ${e.message}`) }
+    if (q) enrich(run)
+  } catch (e) { if (run === searchRun) status(`Search: ${e.message}`) }
+}
+
+// browsing: one page of the popular catalogue per type (genre server-side), language filtered here
+async function browseMore (run) {
+  const types = (filt.type === 'all' ? ['movie', 'series'] : [filt.type]).filter(t => t === 'series' || !SERIES_ONLY.has(filt.genre))
+  const extra = [filt.genre && `genre=${encodeURIComponent(filt.genre)}`, found.skip && `skip=${found.skip}`].filter(Boolean).join('&')
+  const lists = (await Promise.allSettled(types.map(t => cm(`catalog/${t}/top${extra ? '/' + extra : ''}`))))
+    .map(r => r.status === 'fulfilled' ? r.value.metas : [])
+  if (run !== searchRun) return
+  const seen = new Set(found.items.map(m => m.id))
+  for (let i = 0; lists.some(l => l[i]); i++) {
+    for (const l of lists) {
+      const m = l[i]
+      if (!m?.poster || seen.has(m.id)) continue
+      seen.add(m.id); found.items.push(m); found.full.set(m.id, m) // catalogue entries already carry genres + country
+    }
+  }
+  found.skip += Math.max(0, ...lists.map(l => l.length))
+  found.more = lists.some(l => l.length)
+}
+
+// fill in genres + country for the search results, 8 at a time, refreshing the filters as they come in
+async function enrich (run) {
+  const todo = found.items.filter(m => !found.full.has(m.id))
+  for (let i = 0; i < todo.length; i += 8) {
+    const metas = await Promise.all(todo.slice(i, i + 8).map(fullMeta))
+    if (run !== searchRun) return
+    todo.slice(i, i + 8).forEach((m, j) => found.full.set(m.id, metas[j] || {}))
+    renderResults()
+  }
+}
+
+let shownIds = null
+function renderResults () {
+  const { q, items, full, browse } = found
+  const byType = items.filter(m => filt.type === 'all' || m.type === filt.type)
+  let list = byType
+  if (filt.genre && !browse) list = list.filter(m => genresOf(full.get(m.id)).includes(filt.genre))
+  if (filt.lang) list = list.filter(m => langOf(full.get(m.id)) === filt.lang)
+  if (!browse) list = rank(list, q)
+  const pending = byType.filter(m => !full.has(m.id)).length
+
+  // options: every genre; languages from what was found, most common first (the picked one always stays)
+  const count = (f) => { const c = {}; for (const m of byType) { const k = full.get(m.id); if (k) for (const v of f(k)) c[v] = (c[v] || 0) + 1 } return c }
+  const gc = count(genresOf), lc = count(m => [langOf(m)].filter(Boolean))
+  const genres = GENRES.filter(g => filt.type !== 'movie' || !SERIES_ONLY.has(g))
+  fillSelect($('f-genre'), 'Any genre', genres.map(g => [g, browse || !gc[g] ? g : `${g} (${gc[g]})`]), filt.genre)
+  const langs = Object.keys(lc).sort((a, b) => (a === 'Other') - (b === 'Other') || lc[b] - lc[a] || a.localeCompare(b))
+  if (filt.lang && !langs.includes(filt.lang)) langs.unshift(filt.lang)
+  fillSelect($('f-lang'), 'Any language', langs.map(l => [l, lc[l] ? `${l} (${lc[l]})` : l]), filt.lang)
+  for (const b of document.querySelectorAll('#f-type button')) b.classList.toggle('on', b.dataset.type === filt.type)
+  $('f-genre').parentElement.classList.toggle('set', !!filt.genre)
+  $('f-lang').parentElement.classList.toggle('set', !!filt.lang)
+  $('f-clear').hidden = filt.type === 'all' && !filt.genre && !filt.lang
+
+  const what = [filt.lang, filt.genre, { all: 'titles', movie: 'movies', series: 'series' }[filt.type]].filter(Boolean).join(' ')
+  $('rhead').textContent = browse
+    ? `Popular ${what}`
+    : list.length || pending ? `Results for “${q}”` : items.length
+      ? `No ${what} among the results for “${q}”. Loosen the filters.`
+      : `Nothing found for “${q}”. Check the spelling or try the original title.`
+  $('rnote').textContent = pending && (filt.genre || filt.lang) ? `Checking ${pending} more…` : browse && !list.length && !found.more ? 'Nothing here.' : ''
+  $('rmore').hidden = !browse || !found.more
+
+  const ids = list.map(m => m.id).join()
+  if (ids !== shownIds) { // only redraw when the list changed: metas trickling in mustn't reset the grid
+    shownIds = ids
+    $('rcards').replaceChildren(...list.map(m => card(m)))
+  }
+}
+
+function fillSelect (sel, any, opts, value) {
+  const sig = JSON.stringify(opts)
+  if (sel.dataset.sig !== sig) {
+    sel.dataset.sig = sig
+    sel.replaceChildren(new Option(any, ''), ...opts.map(([v, label]) => new Option(label, v)))
+  }
+  sel.value = value
+}
+
+function setFilter (k, v) {
+  filt[k] = v
+  if (k === 'type' && v === 'movie' && SERIES_ONLY.has(filt.genre)) filt.genre = ''
+  if (found.browse && k !== 'lang') doSearch('') // type + genre are the catalogue's, the language is ours
+  else renderResults()
+}
+for (const b of document.querySelectorAll('#f-type button')) b.onclick = () => setFilter('type', b.dataset.type)
+$('f-genre').onchange = e => setFilter('genre', e.target.value)
+$('f-lang').onchange = e => setFilter('lang', e.target.value)
+$('f-clear').onclick = () => { Object.assign(filt, { type: 'all', genre: '', lang: '' }); found.browse ? doSearch('') : renderResults() }
+$('rmore').onclick = async () => {
+  const run = searchRun
+  $('rmore').disabled = true
+  status('Loading…')
+  await browseMore(run)
+  $('rmore').disabled = false
+  if (run === searchRun) { renderResults(); status('') }
 }
 $('searchform').onsubmit = e => { e.preventDefault(); $('q').blur(); doSearch() }
+
+// ---------- search box: suggestions ----------
+// typing: matching recent searches + the best title matches (open straight away) + "Search for …";
+// empty box: recent searches, genres to browse, and a few picks from Recommended for You (else popular)
+const recentSearches = () => stored('recentsearches', [])
+function rememberSearch (q) {
+  localStorage.recentsearches = JSON.stringify([q, ...recentSearches().filter(x => norm(x) !== norm(q))].slice(0, 8))
+}
+let picks = [] // filled by the home page: Recommended for You, else the popular row
+const box = $('suggest'), qbox = $('q')
+let sugSeq = 0, sugTimer, sugActive = -1
+
+function closeSuggest () {
+  clearTimeout(sugTimer); sugSeq++
+  box.hidden = true
+  box.replaceChildren()
+  sugActive = -1
+  qbox.setAttribute('aria-expanded', 'false')
+  qbox.removeAttribute('aria-activedescendant')
+}
+
+function opt (el, run) {
+  el.classList.add('opt')
+  el.setAttribute('role', 'option')
+  el.onmousedown = e => e.preventDefault() // keep the focus in the box, so the click lands
+  el.onclick = () => { closeSuggest(); qbox.blur(); run() }
+  return el
+}
+const label = text => Object.assign(document.createElement('li'), { className: 'label', textContent: text, role: 'presentation' })
+const icon = d => `<span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg></span>`
+const CLOCK = 'M12 7v5l3 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z', GLASS = 'm21 21-5-5m2-5a7 7 0 1 1-14 0 7 7 0 0 1 14 0Z'
+
+// the typed words inside the name, in <mark>
+function highlighted (name, q) {
+  const span = Object.assign(document.createElement('span'), { className: 'name' })
+  const i = q ? name.toLowerCase().indexOf(q.toLowerCase()) : -1
+  if (i < 0) { span.textContent = name; return span }
+  span.append(name.slice(0, i), Object.assign(document.createElement('mark'), { textContent: name.slice(i, i + q.length) }), name.slice(i + q.length))
+  return span
+}
+
+function titleOpt (m, q) {
+  const li = document.createElement('li')
+  const img = Object.assign(document.createElement('img'), { className: 'thumb', src: m.poster, alt: '', loading: 'lazy' })
+  img.onerror = () => img.replaceWith(Object.assign(document.createElement('span'), { className: 'thumb' }))
+  const txt = Object.assign(document.createElement('span'), { className: 'txt' })
+  const sub = Object.assign(document.createElement('span'), { className: 'sub' })
+  sub.textContent = [(m.releaseInfo || '').slice(0, 4), m.type === 'movie' ? 'Movie' : 'Series'].filter(Boolean).join(' · ')
+  txt.append(highlighted(m.name || '', q), sub)
+  li.append(img, txt)
+  return opt(li, () => { if (q) rememberSearch(q); openTitle(m.type, m.id) })
+}
+
+function textOpt (text, d, run, q, removable) {
+  const li = document.createElement('li')
+  li.innerHTML = icon(d)
+  li.append(highlighted(text, q))
+  if (removable) {
+    const x = Object.assign(document.createElement('button'), { className: 'x', title: `Remove “${text}” from recent searches` })
+    x.setAttribute('aria-label', x.title)
+    x.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>'
+    x.onmousedown = e => e.preventDefault()
+    x.onclick = e => {
+      e.stopPropagation()
+      localStorage.recentsearches = JSON.stringify(recentSearches().filter(r => r !== text))
+      suggestNow()
+    }
+    li.append(x)
+  }
+  return opt(li, run)
+}
+
+function openSuggest (nodes) {
+  if (document.activeElement !== qbox) return
+  box.replaceChildren(...nodes)
+  box.querySelectorAll('.opt').forEach((o, i) => { o.id = `sug${i}` })
+  sugActive = -1
+  qbox.removeAttribute('aria-activedescendant')
+  box.hidden = !nodes.length
+  qbox.setAttribute('aria-expanded', String(!!nodes.length))
+}
+
+const runSearch = q => { qbox.value = q; doSearch(q) }
+function suggestEmpty () {
+  const nodes = []
+  const recent = recentSearches().slice(0, 5)
+  if (recent.length) nodes.push(label('Recent searches'), ...recent.map(r => textOpt(r, CLOCK, () => runSearch(r), '', true)))
+  nodes.push(label('Browse by genre'))
+  const chips = Object.assign(document.createElement('li'), { className: 'chips', role: 'presentation' })
+  for (const g of GENRES.slice(0, 19)) {
+    const c = opt(Object.assign(document.createElement('span'), { className: 'chip', textContent: g }), () => {
+      qbox.value = ''
+      Object.assign(filt, { genre: g, lang: '' })
+      doSearch('')
+    })
+    chips.append(c)
+  }
+  nodes.push(chips)
+  if (picks.length) nodes.push(label(picks.recs ? 'Recommended for you' : 'Popular right now'), ...picks.slice(0, 4).map(m => titleOpt(m, '')))
+  openSuggest(nodes)
+}
+
+async function suggestNow () {
+  const q = qbox.value.trim(), seq = ++sugSeq
+  if (!q) return suggestEmpty()
+  const recent = recentSearches().filter(r => norm(r).startsWith(norm(q)) && norm(r) !== norm(q)).slice(0, 3)
+  const head = recent.map(r => textOpt(r, CLOCK, () => runSearch(r), q))
+  const tail = [textOpt(`Search for “${q}”`, GLASS, () => doSearch(q))]
+  if (q.length < 2) return openSuggest([...head, ...tail])
+  let titles = []
+  try { titles = rank(await searchBoth(q), q).slice(0, 6) } catch {}
+  if (seq !== sugSeq) return // typed on, or left the box
+  openSuggest([...head, ...(titles.length ? [label('Titles')] : []), ...titles.map(m => titleOpt(m, q)), ...tail])
+}
+
+qbox.oninput = () => { clearTimeout(sugTimer); sugSeq++; sugTimer = setTimeout(suggestNow, qbox.value.trim() ? 160 : 0) }
+qbox.onfocus = () => suggestNow()
+qbox.onblur = () => closeSuggest()
+qbox.onkeydown = e => {
+  const opts = [...box.querySelectorAll('.opt')]
+  if (e.key === 'Escape') { if (!box.hidden) { e.preventDefault(); closeSuggest() } return }
+  if (e.key === 'ArrowDown' && box.hidden) { e.preventDefault(); return suggestNow() }
+  if (box.hidden || !opts.length) return
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault()
+    const n = opts.length
+    sugActive = e.key === 'ArrowDown' ? (sugActive + 1 >= n ? -1 : sugActive + 1) : (sugActive - 1 < -1 ? n - 1 : sugActive - 1)
+    opts.forEach((o, i) => o.classList.toggle('act', i === sugActive))
+    if (sugActive >= 0) { qbox.setAttribute('aria-activedescendant', opts[sugActive].id); opts[sugActive].scrollIntoView({ block: 'nearest' }) }
+    else qbox.removeAttribute('aria-activedescendant')
+  } else if (e.key === 'Enter' && sugActive >= 0) {
+    e.preventDefault()
+    opts[sugActive].onclick() // before anything else: closing the list resets sugActive
+  }
+}
+
+// ---------- taste: thumbs and "not interested", kept only on this device ----------
+const feedback = () => stored('feedback', {}) // id → { v: 1 (like) | -1 (not for me), type, name }
+function setFeedback (m, v) {
+  const f = feedback()
+  if (v) f[m.id] = { v, type: m.type, name: m.name }
+  else delete f[m.id]
+  localStorage.feedback = JSON.stringify(f)
+}
+const hiddenRecs = () => stored('hiddenrecs', []) // [{ id, type }]: suggested, dismissed with ×
+function hideRec (m) {
+  localStorage.hiddenrecs = JSON.stringify([{ id: m.id, type: m.type }, ...hiddenRecs().filter(h => h.id !== m.id)].slice(0, 300))
+}
+
+const THUMB = 'M7 10v11H3V10h4Zm0 0 4-8a2.5 2.5 0 0 1 2.5 2.5V9h5.6a2 2 0 0 1 2 2.3l-1.4 8A2 2 0 0 1 18.7 21H7'
+function thumbs (t, type) {
+  const wrap = Object.assign(document.createElement('div'), { className: 'thumbs' })
+  const btns = [[1, 'Like'], [-1, 'Not for me']].map(([v, label]) => {
+    const b = Object.assign(document.createElement('button'), { className: 'ghost thumb' + (v < 0 ? ' down' : ''), title: label })
+    b.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${THUMB}"/></svg><span>${label}</span>`
+    b.dataset.v = v
+    b.onclick = () => {
+      const now = feedback()[t.id]?.v === v ? 0 : v
+      setFeedback({ id: t.id, type, name: t.name }, now)
+      sync()
+      status(now === 1 ? `Liked ${t.name}: your picks lean this way now` : now === -1 ? `Got it: fewer titles like ${t.name}` : 'Rating removed')
+    }
+    return b
+  })
+  const sync = () => { const v = feedback()[t.id]?.v || 0; for (const b of btns) b.setAttribute('aria-pressed', String(+b.dataset.v === v)) }
+  sync()
+  wrap.append(...btns)
+  return wrap
+}
+
+// ---------- recommendations: seeds → candidates → recommend.js ranks ----------
+// seeds: the last 15 titles you played (newer counts more, a series counts more the more episodes you saw), your 👍
+// (stronger) and 👎 / dismissed ones (against). Candidates: popular, top-rated and new titles of both types plus the
+// profile's favourite genres, all from the catalogue cache. Recomputed only when the history or the thumbs change.
+let recsMemo = { key: '', p: null }
+const withWhy = r => ({ ...r.meta, why: r.why })
+function forYou () {
+  const key = JSON.stringify([watchHistory().slice(0, 15).map(h => h.id), localStorage.watched?.length, localStorage.feedback, localStorage.hiddenrecs])
+  if (recsMemo.key !== key) {
+    recsMemo = { key, p: buildRecs() }
+    recsMemo.p.catch(() => { recsMemo.key = '' })
+  }
+  return recsMemo.p
+}
+
+async function buildRecs () {
+  const hist = watchHistory(), fb = feedback(), eps = {}
+  for (const k of watched()) { const id = k.split(':')[0]; eps[id] = (eps[id] || 0) + 1 }
+  const refs = hist.slice(0, 15).map((h, i) => ({
+    id: h.id, type: h.type,
+    weight: fb[h.id]?.v === -1 ? -1.2 : 0.88 ** i * (1 + 0.5 * Math.log2(1 + (eps[h.id] || 1))) * (fb[h.id]?.v === 1 ? 1.8 : 1),
+  }))
+  for (const [id, f] of Object.entries(fb)) if (!refs.some(r => r.id === id)) refs.push({ id, type: f.type, weight: f.v === 1 ? 1.5 : -1.2 })
+  for (const h of hiddenRecs().slice(0, 30)) if (!refs.some(r => r.id === h.id)) refs.push({ ...h, weight: -0.4 })
+  if (!refs.some(r => r.weight > 0)) return { picks: [], because: [], prof: null }
+
+  const metas = await Promise.all(refs.map(r => fullMeta(r)))
+  const seeds = refs.map((r, i) => ({ meta: metas[i], weight: r.weight })).filter(x => x.meta)
+  const prof = Recommend.profile(seeds)
+  const y = new Date().getFullYear(), genres = Recommend.topGenres(prof, 3)
+  const paths = []
+  for (const t of ['movie', 'series']) {
+    paths.push(`catalog/${t}/top`, `catalog/${t}/top/skip=50`, `catalog/${t}/imdbRating`, `catalog/${t}/year/genre=${y}`, `catalog/${t}/year/genre=${y - 1}`)
+    genres.forEach((g, i) => {
+      if (t === 'movie' && SERIES_ONLY.has(g)) return
+      paths.push(`catalog/${t}/top/genre=${enc(g)}`, `catalog/${t}/imdbRating/genre=${enc(g)}`)
+      if (i === 0) paths.push(`catalog/${t}/top/genre=${enc(g)}&skip=50`)
+    })
+  }
+  const pool = (await Promise.allSettled(paths.map(p => cm(p)))).flatMap(r => r.status === 'fulfilled' ? r.value.metas : [])
+  const exclude = new Set([...hist.map(h => h.id), ...Object.keys(fb), ...hiddenRecs().map(h => h.id)])
+  const picks = Recommend.rank(pool, prof, { exclude, n: 40 })
+
+  // Because you watched X: the 3 latest titles you didn't turn down, each with what's most like it
+  const because = []
+  for (const sd of seeds.filter(x => x.weight > 0).slice(0, 3)) {
+    const g = Recommend.genresOf(sd.meta)[0]
+    const extra = g ? await cm(`catalog/${sd.meta.type}/top/genre=${enc(g)}`).then(r => r.metas, () => []) : []
+    const items = Recommend.similar(sd.meta, [...extra, ...pool], { exclude, n: 20 }).map(x => x.meta)
+    if (items.length >= 4) because.push({ seed: sd.meta, items })
+  }
+  return { picks, because, prof }
+}
+
+// ---------- Discover: a front page to browse by ----------
+const MOODS = [
+  ['Feel-good', ['Comedy', 'Family', 'Animation']],
+  ['Edge of your seat', ['Thriller', 'Action']],
+  ['Mind-bending', ['Sci-Fi', 'Mystery']],
+  ['Dark & gritty', ['Crime', 'Horror']],
+  ['Epic adventures', ['Adventure', 'Fantasy', 'War']],
+  ['True stories', ['Documentary', 'Biography', 'History']],
+  ['Love stories', ['Romance', 'Drama']],
+]
+const metasOf = async paths => (await Promise.allSettled(paths.map(p => cm(p)))).map(r => r.status === 'fulfilled' ? r.value.metas : [])
+// several lists into one, taking turns, without repeats
+function interleave (lists) {
+  const out = new Map()
+  for (let i = 0; lists.some(l => l[i]); i++) for (const l of lists) if (l[i]?.poster && !out.has(l[i].id)) out.set(l[i].id, l[i])
+  return [...out.values()]
+}
+const runtimeMin = m => parseInt(m.runtime, 10) || 0
+const released = m => !m.released || new Date(m.released) <= Date.now()
+let discoverRun = 0, heroTimer
+
+async function openDiscover () {
+  show('discover')
+  setTab('discover')
+  const run = ++discoverRun, live = () => run === discoverRun && !$('discover').hidden
+  clearInterval(heroTimer)
+  const root = $('discover')
+  const heroSlot = document.createElement('div')
+  const bar = Object.assign(document.createElement('div'), { className: 'moods' })
+  const moodBox = document.createElement('div')
+  const rows = Object.assign(document.createElement('div'), { className: 'rows' })
+  root.replaceChildren(heroSlot, bar, moodBox, rows)
+
+  const hidden = new Set(hiddenRecs().map(h => h.id))
+  const slot = () => rows.appendChild(document.createElement('div'))
+  const S = {}
+  for (const k of ['picks', 'because', 'fresh', 'trending', 'acclaimed', 'spot1', 'gems', 'short', 'binge', 'spot2']) S[k] = slot()
+  const fill = (k, title, items, opts = {}) => {
+    if (!live()) return
+    items = items.filter(m => m?.poster && !hidden.has(m.id))
+    if (items.length >= 3) S[k].replaceWith(row(title, items.slice(0, 30), false, opts))
+  }
+  status('Loading…')
+  const y = new Date().getFullYear()
+  const recsP = forYou().catch(() => ({ picks: [], because: [], prof: null }))
+
+  // moods + surprise
+  for (const [name, genres] of MOODS) {
+    const b = Object.assign(document.createElement('button'), { className: 'chip', textContent: name })
+    b.onclick = () => {
+      for (const c of bar.children) c.classList.toggle('on', c === b && !b.classList.contains('on'))
+      if (!b.classList.contains('on')) return moodBox.replaceChildren()
+      showMood(moodBox, name, genres, recsP, live)
+    }
+    bar.append(b)
+  }
+  const dice = Object.assign(document.createElement('button'), { className: 'chip surprise', textContent: '🎲 Surprise me' })
+  dice.onclick = async () => {
+    const { picks } = await recsP
+    const pool = picks.length ? picks.slice(0, 15).map(p => p.meta) : (await metasOf(['catalog/movie/imdbRating', 'catalog/series/imdbRating'])).flat()
+    const m = pool[Math.floor(Math.random() * pool.length)]
+    if (m) openTitle(m.type, m.id)
+  }
+  bar.append(dice)
+
+  // the rows, each filling its slot when its data is in
+  recsP.then(({ picks, because }) => {
+    if (!live()) return
+    if (picks.length) fill('picks', 'Top Picks for You', picks.map(withWhy), { dismiss: true })
+    if (because.length) S.because.replaceWith(...because.map(b =>
+      row(`Because you watched ${b.seed.name}`, b.items.filter(m => !hidden.has(m.id)), false, { dismiss: true })))
+    heroFrom(heroSlot, picks.length ? picks.map(p => [p.meta, p.why || 'Top pick for you']) : null, live)
+  })
+  metasOf([`catalog/movie/year/genre=${y}`, `catalog/series/year/genre=${y}`, `catalog/movie/year/genre=${y - 1}`]).then(([m, sr, prev]) => {
+    const pop = l => l.filter(released).sort((a, b) => (b.popularity || 0) - (a.popularity || 0))
+    fill('fresh', 'New Releases', interleave([pop(m), pop(sr)]).concat(pop(prev)), { more: ['See all', () => openBrowse('movie', { sort: 'new' })] })
+  })
+  metasOf(['catalog/movie/top', 'catalog/series/top']).then(lists => {
+    const items = interleave(lists)
+    fill('trending', 'Trending Now', items)
+    recsP.then(({ picks }) => { if (!picks.length) heroFrom(heroSlot, items.map(m => [m, 'Trending now']), live) })
+  })
+  metasOf(['catalog/movie/top', 'catalog/movie/top/skip=50', 'catalog/series/top', 'catalog/movie/imdbRating', 'catalog/series/imdbRating']).then(lists => {
+    const best = interleave(lists).filter(m => Recommend.ratingOf(m) >= 8).sort((a, b) => Recommend.ratingOf(b) - Recommend.ratingOf(a))
+    fill('acclaimed', 'Critically Acclaimed', best, { more: ['See all', () => openBrowse('movie', { sort: 'rated' })] })
+  })
+  metasOf(['catalog/movie/top/skip=150', 'catalog/movie/top/skip=200', 'catalog/series/top/skip=150', 'catalog/series/top/skip=200']).then(lists => {
+    fill('gems', 'Hidden Gems', interleave(lists).filter(m => Recommend.ratingOf(m) >= 7.3).sort((a, b) => Recommend.ratingOf(b) - Recommend.ratingOf(a)))
+  })
+  metasOf([0, 50, 100, 150, 200].map(n => `catalog/movie/top${n ? '/skip=' + n : ''}`)).then(lists => {
+    // feature length (60+) but quick, and decent
+    fill('short', 'Short & Sweet: under 100 minutes', lists.flat().filter(m => runtimeMin(m) >= 60 && runtimeMin(m) <= 100 && Recommend.ratingOf(m) >= 6))
+  })
+  metasOf(['catalog/series/imdbRating', 'catalog/series/top', 'catalog/series/top/skip=50']).then(lists => {
+    fill('binge', 'Binge-Worthy Series', interleave(lists).filter(m => Recommend.ratingOf(m) >= 8.2))
+  })
+  // genre spotlights: two genres a day, ones you don't already watch a lot (a nudge out of the usual)
+  recsP.then(({ prof }) => {
+    const mine = new Set(prof ? Recommend.topGenres(prof, 3) : [])
+    const pool = GENRES.filter(g => !SERIES_ONLY.has(g) && !mine.has(g))
+    const day = Math.floor(Date.now() / 864e5)
+    ;[pool[day % pool.length], pool[(day + 7) % pool.length]].forEach((g, i) => {
+      metasOf([`catalog/movie/top/genre=${enc(g)}`, `catalog/series/top/genre=${enc(g)}`]).then(lists =>
+        fill(i ? 'spot2' : 'spot1', `Explore ${g}`, interleave(lists), { more: ['See all', () => openBrowse('movie', { genre: g })] }))
+    })
+  })
+  Promise.allSettled([recsP]).then(() => { if (live()) status('') })
+}
+
+// the big banner, cycling through up to 6 titles that have a backdrop
+function heroFrom (slot, entries, live) {
+  if (!entries || !live() || slot.dataset.filled) return
+  const list = entries.filter(([m]) => m.background).slice(0, 6)
+  if (!list.length) return
+  slot.dataset.filled = '1'
+  const el = Object.assign(document.createElement('section'), { className: 'hero carousel' })
+  el.innerHTML = '<div><p class="kicker"></p><h1></h1><p class="blurb"></p><div class="actions"></div></div><div class="dots"></div>'
+  const dots = el.querySelector('.dots')
+  let i = 0
+  const go = n => {
+    i = (n + list.length) % list.length
+    const [m, kicker] = list[i]
+    el.classList.remove('in'); void el.offsetWidth; el.classList.add('in')
+    el.dataset.id = m.id
+    el.style.backgroundImage = `url("${m.background}")`
+    el.querySelector('.kicker').textContent = kicker
+    el.querySelector('h1').textContent = m.name
+    el.querySelector('.blurb').textContent = m.description || ''
+    const playB = Object.assign(document.createElement('button'), { className: 'play', textContent: '▶ Play' })
+    playB.onclick = () => openTitle(m.type, m.id).then(ok => ok && m.type === 'movie' && play({ s: 0, e: 0 }))
+    const more = Object.assign(document.createElement('button'), { textContent: 'Details' })
+    more.onclick = () => openTitle(m.type, m.id)
+    el.querySelector('.actions').replaceChildren(playB, more)
+    for (const [j, d] of [...dots.children].entries()) d.classList.toggle('on', j === i)
+  }
+  list.forEach((_, j) => {
+    const d = Object.assign(document.createElement('button'), { title: `Show ${list[j][0].name}` })
+    d.setAttribute('aria-label', d.title)
+    d.onclick = () => { go(j); restart() }
+    dots.append(d)
+  })
+  const restart = () => {
+    clearInterval(heroTimer)
+    heroTimer = setInterval(() => { if (!live()) return clearInterval(heroTimer); if (!el.matches(':hover')) go(i + 1) }, 8000)
+  }
+  go(0)
+  restart()
+  slot.replaceWith(el)
+}
+
+// a mood: its genres from both catalogues, ranked by your taste when there is one, else by rating
+async function showMood (box, name, genres, recsP, live) {
+  box.replaceChildren(Object.assign(document.createElement('p'), { className: 'empty', textContent: 'Loading…' }))
+  const paths = genres.flatMap(g => ['movie', 'series'].filter(t => t === 'series' || !SERIES_ONLY.has(g)).map(t => `catalog/${t}/top/genre=${enc(g)}`))
+  const [lists, { prof }] = await Promise.all([metasOf(paths), recsP])
+  if (!live()) return
+  const seen = new Set(watchHistory().map(h => h.id)), hidden = new Set(hiddenRecs().map(h => h.id))
+  const pool = interleave(lists).filter(m => Recommend.ratingOf(m) >= 6.3 && !hidden.has(m.id))
+  const items = prof
+    ? Recommend.rank(pool, prof, { exclude: seen, n: 40 }).map(withWhy)
+    : pool.filter(m => !seen.has(m.id)).sort((a, b) => Recommend.ratingOf(b) - Recommend.ratingOf(a)).slice(0, 40)
+  const sec = Object.assign(document.createElement('section'), { className: 'moodgrid' })
+  const h = Object.assign(document.createElement('h2'), { textContent: name })
+  const cards = Object.assign(document.createElement('div'), { className: 'cards wrap' })
+  cards.append(...items.map(m => card(m)))
+  sec.append(h, cards)
+  box.replaceChildren(sec)
+  sec.scrollIntoView({ behavior: 'smooth', block: 'start' })
+}
+
+// ---------- Movies / Series: the whole catalogue, filtered, endless scroll ----------
+// Cinemeta pages 50 at a time. Popular and Top rated filter genre on the server; a year (or Newest, which walks back
+// one year at a time) uses the year catalogue, so the genre is filtered here, like language and rating always are.
+const bst = { type: 'movie', sort: 'top', genre: '', year: '', lang: '', rating: 0, items: [], skip: 0, cursor: 0, done: false, loading: false, run: 0, shown: 0 }
+const THIS_YEAR = new Date().getFullYear()
+{
+  const ys = $('b-year')
+  ys.append(new Option('Any year', ''))
+  for (let y = THIS_YEAR; y >= 1920; y--) ys.append(new Option(String(y), String(y)))
+}
+
+function openBrowse (type, preset = null) {
+  show('browse')
+  setTab(type)
+  if (preset || bst.type !== type || !bst.items.length) {
+    Object.assign(bst, { type, sort: 'top', genre: '', year: '', lang: '', rating: 0 }, preset || {})
+    resetBrowse()
+  } else renderBrowse(true)
+}
+
+function resetBrowse () {
+  Object.assign(bst, { items: [], skip: 0, cursor: bst.year ? +bst.year : THIS_YEAR, done: false, loading: false, shown: 0, run: bst.run + 1 })
+  $('bcards').replaceChildren()
+  renderBrowse(true)
+  loadBrowse()
+}
+
+const passes = m => m.poster &&
+  (!bst.genre || genresOf(m).includes(bst.genre)) &&
+  (!bst.lang || langOf(m) === bst.lang) &&
+  (!bst.rating || Recommend.ratingOf(m) >= bst.rating) &&
+  (bst.sort !== 'new' || released(m))
+
+function browsePath () {
+  const skip = bst.skip ? `skip=${bst.skip}` : ''
+  if (bst.year || bst.sort === 'new') return `catalog/${bst.type}/year/genre=${bst.year || bst.cursor}${skip ? '&' + skip : ''}`
+  const extra = [bst.genre && `genre=${enc(bst.genre)}`, skip].filter(Boolean).join('&')
+  return `catalog/${bst.type}/${bst.sort === 'rated' ? 'imdbRating' : 'top'}${extra ? '/' + extra : ''}`
+}
+
+// fetch pages until 24 more titles pass the filters (at most 8 pages a go), or the catalogue runs out
+async function loadBrowse () {
+  if (bst.loading || bst.done) return
+  bst.loading = true
+  const run = bst.run
+  $('bnote').textContent = 'Loading…'
+  $('bmore').hidden = true
+  let added = 0
+  try {
+    for (let pages = 0; added < 24 && pages < 8 && !bst.done; pages++) {
+      const metas = (await cm(browsePath())).metas || []
+      if (run !== bst.run) return
+      if (!metas.length) {
+        if (bst.sort === 'new' && !bst.year && bst.cursor > 1920) { bst.cursor--; bst.skip = 0; continue }
+        bst.done = true
+        break
+      }
+      bst.skip += metas.length
+      const have = new Set(bst.items.map(m => m.id))
+      for (const m of metas) if (!have.has(m.id)) { bst.items.push(m); have.add(m.id); if (passes(m)) added++ }
+    }
+  } catch (e) {
+    if (run === bst.run) status(`Couldn't load more: ${e.message}`)
+  } finally {
+    if (run === bst.run) { bst.loading = false; renderBrowse(false) }
+  }
+}
+
+function renderBrowse (full) {
+  const kind = bst.type === 'movie' ? 'Movies' : 'Series'
+  $('btitle').textContent = kind
+  for (const b of document.querySelectorAll('#b-sort button')) b.classList.toggle('on', b.dataset.sort === bst.sort)
+  fillSelect($('b-genre'), 'Any genre', GENRES.filter(g => bst.type === 'series' || !SERIES_ONLY.has(g)).map(g => [g, g]), bst.genre)
+  $('b-year').value = bst.year
+  $('b-rating').value = String(bst.rating)
+  const lc = {}
+  for (const m of bst.items) { const l = langOf(m); if (l) lc[l] = (lc[l] || 0) + 1 }
+  const langs = Object.keys(lc).sort((a, b) => (a === 'Other') - (b === 'Other') || lc[b] - lc[a] || a.localeCompare(b))
+  if (bst.lang && !langs.includes(bst.lang)) langs.unshift(bst.lang)
+  fillSelect($('b-lang'), 'Any language', langs.map(l => [l, l]), bst.lang)
+  for (const [id, on] of [['b-genre', bst.genre], ['b-year', bst.year], ['b-lang', bst.lang], ['b-rating', bst.rating]]) $(id).parentElement.classList.toggle('set', !!on)
+  $('b-clear').hidden = !bst.genre && !bst.year && !bst.lang && !bst.rating
+
+  const visible = bst.items.filter(passes)
+  if (full) { $('bcards').replaceChildren(); bst.shown = 0 }
+  $('bcards').append(...visible.slice(bst.shown).map(m => card(m)))
+  bst.shown = visible.length
+  $('bcount').textContent = `${visible.length}${bst.done ? '' : '+'} ${kind.toLowerCase()}`
+  $('bnote').textContent = bst.loading ? 'Loading…' : bst.done ? (visible.length ? 'That’s everything.' : 'Nothing matches these filters.') : ''
+  $('bmore').hidden = bst.done || bst.loading
+  // the sentinel may still be on screen (short list, or filters hid most of a page): keep going
+  if (!bst.loading && !bst.done && !$('browse').hidden && $('bsentinel').getBoundingClientRect().top < innerHeight + 800) setTimeout(loadBrowse, 0)
+}
+
+function setBrowse (k, v) {
+  bst[k] = v
+  if (k === 'lang' || k === 'rating') return renderBrowse(true) // ours: no new fetch needed (the sentinel loads more if few pass)
+  if (k === 'genre' && (bst.year || bst.sort === 'new')) return renderBrowse(true) // filtered here for the year catalogue
+  resetBrowse()
+}
+for (const b of document.querySelectorAll('#b-sort button')) b.onclick = () => setBrowse('sort', b.dataset.sort)
+$('b-genre').onchange = e => setBrowse('genre', e.target.value)
+$('b-year').onchange = e => setBrowse('year', e.target.value)
+$('b-lang').onchange = e => setBrowse('lang', e.target.value)
+$('b-rating').onchange = e => setBrowse('rating', +e.target.value)
+$('b-clear').onclick = () => { Object.assign(bst, { genre: '', year: '', lang: '', rating: 0 }); resetBrowse() }
+$('bmore').onclick = () => loadBrowse()
+new IntersectionObserver(es => { if (es.some(e => e.isIntersecting) && !$('browse').hidden) loadBrowse() }, { rootMargin: '800px' }).observe($('bsentinel'))
+
+// header tabs
+for (const b of document.querySelectorAll('#tabs button')) {
+  b.onclick = () => ({ home: loadHome, discover: openDiscover, movie: () => openBrowse('movie'), series: () => openBrowse('series') })[b.dataset.tab]()
+}
 
 // ---------- title page ----------
 async function openTitle (type, id) {
@@ -238,7 +913,7 @@ async function openTitle (type, id) {
       b.className = 'play'
       b.textContent = watched().has(`${id}:0:0`) ? '▶ Watch again' : '▶ Play'
       b.onclick = () => play({ s: 0, e: 0 })
-      actions.append(b)
+      actions.append(b, thumbs(t, type))
     } else {
       const b = document.createElement('button')
       b.className = 'play'
@@ -246,6 +921,7 @@ async function openTitle (type, id) {
       b.textContent = last ? `▶ Continue ${epTag(last.s, last.e)}` : '▶ Play from the start'
       b.onclick = () => play(last ? { s: last.s, e: last.e } : { s: start.season, e: start.episode })
       if (start) actions.append(b)
+      actions.append(thumbs(t, type))
       // season tabs: every season one tap away, the last watched one open
       const tabs = document.createElement('div')
       tabs.className = 'seasons'
@@ -478,6 +1154,11 @@ $('clearhistory').onclick = () => {
   forget()
   status('Watch history cleared')
   if (!$('home').hidden) loadHome()
+}
+$('resetrecs').onclick = () => {
+  if (!confirm('Forget your likes, "not for me"s and hidden suggestions? Your watch history stays.')) return
+  localStorage.removeItem('feedback'); localStorage.removeItem('hiddenrecs')
+  status('Recommendations reset')
 }
 $('pref-hideposterless').checked = hidePosterless()
 $('pref-hideposterless').onchange = e => {
