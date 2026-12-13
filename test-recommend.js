@@ -38,3 +38,8 @@ assert.strictEqual(sim[0], 'saul')
 assert.deepStrictEqual(R.topGenres(prof, 2), ['Crime', 'Drama'])
 assert.strictEqual(R.langOf(SEOUL), 'Korean')
 console.log('ok — similar titles, top genres, language from country')
+
+assert.deepStrictEqual(R.genresOf({ genres: ['Animation', 'Action'], country: 'Japan, United States' }), ['Animation', 'Action', 'Anime'])
+assert.deepStrictEqual(R.genresOf({ genres: ['Animation'], country: 'United States, France, Japan' }), ['Animation'])
+assert.deepStrictEqual(R.genresOf({ genres: ['Drama'], country: 'Japan' }), ['Drama'])
+console.log('ok — Anime: animation from Japan')

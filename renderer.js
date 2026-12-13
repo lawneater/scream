@@ -203,10 +203,12 @@ const epTag = (s, e) => `S${String(s).padStart(2, '0')}E${String(e).padStart(2, 
 // Cinemeta's search ignores genre= and its results carry neither genres nor a language, so the filters run here on the
 // full metas (genres + production country), fetched once per title and cached. Language = the first country's language
 // (Recommend.langOf).
-const GENRES = ['Action', 'Adventure', 'Animation', 'Biography', 'Comedy', 'Crime', 'Documentary', 'Drama', 'Family', 'Fantasy',
+const GENRES = ['Action', 'Adventure', 'Animation', 'Anime', 'Biography', 'Comedy', 'Crime', 'Documentary', 'Drama', 'Family', 'Fantasy',
   'History', 'Horror', 'Mystery', 'Romance', 'Sci-Fi', 'Sport', 'Thriller', 'War', 'Western', 'Reality-TV', 'Talk-Show', 'Game-Show']
 const SERIES_ONLY = new Set(['Reality-TV', 'Talk-Show', 'Game-Show'])
 const { langOf, genresOf } = Recommend
+// Anime is ours (Animation from Japan, Recommend.genresOf): the catalogue is asked for Animation, the rest filtered here
+const serverGenre = g => g === 'Anime' ? 'Animation' : g
 
 const metaCache = new Map()
 function fullMeta (m) {
@@ -269,7 +271,7 @@ async function doSearch (q = $('q').value.trim()) {
 // browsing: one page of the popular catalogue per type (genre server-side), language filtered here
 async function browseMore (run) {
   const types = (filt.type === 'all' ? ['movie', 'series'] : [filt.type]).filter(t => t === 'series' || !SERIES_ONLY.has(filt.genre))
-  const extra = [filt.genre && `genre=${encodeURIComponent(filt.genre)}`, found.skip && `skip=${found.skip}`].filter(Boolean).join('&')
+  const extra = [filt.genre && `genre=${encodeURIComponent(serverGenre(filt.genre))}`, found.skip && `skip=${found.skip}`].filter(Boolean).join('&')
   const lists = (await Promise.allSettled(types.map(t => cm(`catalog/${t}/top${extra ? '/' + extra : ''}`))))
     .map(r => r.status === 'fulfilled' ? r.value.metas : [])
   if (run !== searchRun) return
@@ -301,7 +303,7 @@ function renderResults () {
   const { q, items, full, browse } = found
   const byType = items.filter(m => filt.type === 'all' || m.type === filt.type)
   let list = byType
-  if (filt.genre && !browse) list = list.filter(m => genresOf(full.get(m.id)).includes(filt.genre))
+  if (filt.genre && (!browse || filt.genre !== serverGenre(filt.genre))) list =list.filter(m => genresOf(full.get(m.id)).includes(filt.genre))
   if (filt.lang) list = list.filter(m => langOf(full.get(m.id)) === filt.lang)
   if (!browse) list = rank(list, q)
   const pending = byType.filter(m => !full.has(m.id)).length
@@ -452,7 +454,7 @@ function suggestEmpty () {
   if (recent.length) nodes.push(label('Recent searches'), ...recent.map(r => textOpt(r, CLOCK, () => runSearch(r), '', true)))
   nodes.push(label('Browse by genre'))
   const chips = Object.assign(document.createElement('li'), { className: 'chips', role: 'presentation' })
-  for (const g of GENRES.slice(0, 19)) {
+  for (const g of GENRES.filter(g => !SERIES_ONLY.has(g))) {
     const c = opt(Object.assign(document.createElement('span'), { className: 'chip', textContent: g }), () => {
       qbox.value = ''
       Object.assign(filt, { genre: g, lang: '' })
@@ -568,6 +570,7 @@ async function buildRecs () {
     paths.push(`catalog/${t}/top`, `catalog/${t}/top/skip=50`, `catalog/${t}/imdbRating`, `catalog/${t}/year/genre=${y}`, `catalog/${t}/year/genre=${y - 1}`)
     genres.forEach((g, i) => {
       if (t === 'movie' && SERIES_ONLY.has(g)) return
+      g = serverGenre(g)
       paths.push(`catalog/${t}/top/genre=${enc(g)}`, `catalog/${t}/imdbRating/genre=${enc(g)}`)
       if (i === 0) paths.push(`catalog/${t}/top/genre=${enc(g)}&skip=50`)
     })
@@ -686,7 +689,7 @@ async function openDiscover () {
   // genre spotlights: two genres a day, ones you don't already watch a lot (a nudge out of the usual)
   recsP.then(({ prof }) => {
     const mine = new Set(prof ? Recommend.topGenres(prof, 3) : [])
-    const pool = GENRES.filter(g => !SERIES_ONLY.has(g) && !mine.has(g))
+    const pool = GENRES.filter(g => !SERIES_ONLY.has(g) && g === serverGenre(g) && !mine.has(g))
     const day = Math.floor(Date.now() / 864e5)
     ;[pool[day % pool.length], pool[(day + 7) % pool.length]].forEach((g, i) => {
       metasOf([`catalog/movie/top/genre=${enc(g)}`, `catalog/series/top/genre=${enc(g)}`]).then(lists =>
@@ -793,7 +796,7 @@ const passes = m => m.poster &&
 function browsePath () {
   const skip = bst.skip ? `skip=${bst.skip}` : ''
   if (bst.year || bst.sort === 'new') return `catalog/${bst.type}/year/genre=${bst.year || bst.cursor}${skip ? '&' + skip : ''}`
-  const extra = [bst.genre && `genre=${enc(bst.genre)}`, skip].filter(Boolean).join('&')
+  const extra = [bst.genre && `genre=${enc(serverGenre(bst.genre))}`, skip].filter(Boolean).join('&')
   return `catalog/${bst.type}/${bst.sort === 'rated' ? 'imdbRating' : 'top'}${extra ? '/' + extra : ''}`
 }
 

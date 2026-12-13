@@ -28,7 +28,11 @@
   }
   // the language of a title = its first production country's (Cinemeta has no language field); unknown → Other
   const langOf = m => { const c = String(m?.country || '').split(',')[0].trim(); return c ? COUNTRY_LANG[c] || 'Other' : '' }
-  const genresOf = m => m?.genres || m?.genre || []
+  // Cinemeta has no Anime genre: animation whose first country is Japan counts as one (co-productions like The Grinch don't)
+  const genresOf = m => {
+    const g = m?.genres || m?.genre || []
+    return g.includes('Animation') && !g.includes('Anime') && langOf(m) === 'Japanese' ? [...g, 'Anime'] : g
+  }
   const yearOf = m => parseInt(String(m?.releaseInfo || m?.year || '').slice(0, 4), 10) || 0
   const ratingOf = m => parseFloat(m?.imdbRating) || 0
   const list = v => Array.isArray(v) ? v : v ? String(v).split(',').map(s => s.trim()).filter(Boolean) : []
