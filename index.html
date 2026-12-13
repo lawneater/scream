@@ -70,7 +70,7 @@
         </div>
         <label class="pick"><span>Genre</span><select id="b-genre"></select></label>
         <label class="pick"><span>Year</span><select id="b-year"></select></label>
-        <label class="pick"><span>Language</span><select id="b-lang"></select></label>
+        <button id="b-de" class="toggle" aria-pressed="false" title="Only titles that play in German here">German</button>
         <label class="pick"><span>Rating</span><select id="b-rating">
           <option value="0">Any rating</option><option value="6">6+</option><option value="7">7+</option><option value="8">8+</option>
         </select></label>
@@ -89,7 +89,7 @@
         </div>
         <input id="n-q" type="search" placeholder="Title or tag (anime, kdrama…)" autocomplete="off" aria-label="Search Netflix by title or tag">
         <label class="pick"><span>Genre</span><select id="n-genre"></select></label>
-        <label class="pick"><span>Language</span><select id="n-lang"></select></label>
+        <button id="n-de" class="toggle" aria-pressed="false" title="Only titles that play in German here">German</button>
         <button id="n-clear" class="ghost" hidden>Clear filters</button>
       </div>
       <div id="ncards" class="cards wrap"></div>
@@ -101,7 +101,7 @@
           <button data-type="all" class="on">All</button><button data-type="movie">Movies</button><button data-type="series">Series</button>
         </div>
         <label class="pick"><span>Genre</span><select id="f-genre"></select></label>
-        <label class="pick"><span>Language</span><select id="f-lang"></select></label>
+        <button id="f-de" class="toggle" aria-pressed="false" title="Only titles that play in German here">German</button>
         <button id="f-clear" class="ghost" hidden>Clear filters</button>
       </div>
       <h2 id="rhead"></h2>

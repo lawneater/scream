@@ -27,6 +27,10 @@ const P = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAE
     }
     protocol.handle('https', req => {
       const u = decodeURIComponent(req.url)
+      if (u.includes('webstreamr')) { // German: a Filmpalast stream for every 3rd title
+        const i = +u.match(/\/stream\/\w+\/[ms](\d+)/)[1]
+        return new Response(JSON.stringify({ streams: i % 3 ? [] : [{ name: 'WebStreamrMBG\n🇩🇪', url: 'https://stream.test/a.m3u8' }] }), { headers: { 'content-type': 'application/json', 'access-control-allow-origin': '*' } })
+      }
       if (u.includes('baby-beamup')) { // the Netflix lists: 20 of each type, Kids 10 more (the same 2 overlap)
         const type = u.includes('/series/') ? 'series' : 'movie', kids = u.includes('/nfk')
         return new Response(JSON.stringify({ metas: all[type].slice(kids ? 18 : 0, kids ? 30 : 20) }), { headers: { 'content-type': 'application/json', 'access-control-allow-origin': '*' } })
@@ -70,18 +74,18 @@ const P = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAE
     }
     return page.textContent('#bcount')
   }
-  // Movies page: count, server genre, our language + rating, year catalogue, endless scroll to the end
+  // Movies page: count, server genre, our German + rating, year catalogue, endless scroll to the end
   await page.click('#tabs button[data-tab="movie"]')
   await page.waitForFunction(() => parseInt(document.getElementById('bcount').textContent) >= 50)
   await page.selectOption('#b-genre', 'Crime')
   assert.strictEqual(await total(), '30 movies') // 120 / 8 * 2 genres
   assert(await page.$$eval('#bcards .card', c => c.length) === 30)
   await page.click('#b-clear')
-  await page.waitForFunction(() => [...document.querySelectorAll('#b-lang option')].some(o => o.value === 'Korean'))
-  await page.selectOption('#b-lang', 'Korean')
-  assert.strictEqual(await total(), '30 movies') // every 4th
-  const korean = await page.$$eval('#bcards .cap', c => c.map(x => x.firstChild.textContent))
-  assert(korean.every(n => +n.split(' ')[1] % 4 === 1), 'Korean = country index 1: ' + korean)
+  await page.waitForSelector('#b-clear', { state: 'hidden' })
+  await page.click('#b-de')
+  assert.strictEqual(await total(), '40 movies') // every 3rd
+  const german = await page.$$eval('#bcards .cap', c => c.map(x => +x.firstChild.textContent.split(' ')[1]))
+  assert(german.every((n, j) => n === j * 3), 'German = every 3rd, in catalogue order: ' + german)
   await page.click('#b-clear')
   await page.waitForSelector('#b-clear', { state: 'hidden' })
   await page.selectOption('#b-rating', '8')
@@ -96,13 +100,13 @@ const P = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAE
   await page.waitForFunction(() => parseInt(document.getElementById('bcount').textContent) >= 50)
   assert.strictEqual(await total(), '120 movies')
   assert.strictEqual(await page.textContent('#bnote'), 'That’s everything.')
-  console.log('ok — Movies page: genre (server), language + rating (here), year, newest, endless scroll to the end')
+  console.log('ok — Movies page: genre (server), German + rating (here), year, newest, endless scroll to the end')
 
   await page.click('#tabs button[data-tab="series"]')
   await page.waitForFunction(() => document.getElementById('btitle').textContent === 'Series' && document.querySelector('#bcards .cap')?.firstChild.textContent.startsWith('Show'))
   console.log('ok — Series page')
 
-  // Netflix tab: both lists merged without repeats; type, tag and language filters; the box searches tags too
+  // Netflix tab: both lists merged without repeats; type, tag and German filters; the box searches tags too
   await page.click('#tabs button[data-tab="netflix"]')
   await page.waitForFunction(() => document.getElementById('ncount').textContent === '60 titles')
   await page.click('#n-type button[data-type="series"]')
@@ -114,13 +118,15 @@ const P = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAE
   assert.strictEqual(await page.textContent('#ncount'), '60 titles')
   await page.selectOption('#n-genre', 'Crime')
   assert(await page.$$eval('#ncards .card', c => c.length) > 0)
-  await page.selectOption('#n-lang', 'French')
-  const fr = await page.$$eval('#ncards .cap', c => c.map(x => +x.firstChild.textContent.split(' ')[1]))
-  assert(fr.every(i => i % 4 === 2), 'French = country index 2: ' + fr)
+  const crime = await page.$$eval('#ncards .cap', c => c.map(x => +x.firstChild.textContent.split(' ')[1]))
+  await page.click('#n-de') // the Crime titles were checked before (Movies page) or now
+  await page.waitForFunction(() => !document.getElementById('nnote').textContent.startsWith('Checking'))
+  const de = await page.$$eval('#ncards .cap', c => c.map(x => +x.firstChild.textContent.split(' ')[1]))
+  assert.deepStrictEqual(de, crime.filter(i => i % 3 === 0), 'German Crime: ' + de)
   await page.click('#n-clear')
   await page.click('#ncards .card')
   await page.waitForSelector('#title .thumbs')
-  console.log('ok — Netflix tab: merged lists, type, tag search (kdrama), genre + language, opens a title')
+  console.log('ok — Netflix tab: merged lists, type, tag search (kdrama), genre + German, opens a title')
 
   // a history → Top Picks + Because you watched; a like and a dismiss change them
   await page.evaluate(() => {

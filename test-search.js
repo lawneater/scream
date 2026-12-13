@@ -1,4 +1,4 @@
-// search: best match first → type / genre / language filters → suggestions while typing → empty box (recent searches,
+// search: best match first → type / genre / German filters → suggestions while typing → empty box (recent searches,
 // genre browsing). Cinemeta mocked, throwaway profile, the player is never opened (no third-party embeds load).
 const { _electron } = require('playwright')
 const os = require('os'), path = require('path'), fs = require('fs')
@@ -16,14 +16,18 @@ const SAUL = { ...SHOW, id: 'tt3032476', name: 'Better Call Saul' }
   await app.evaluate(({ protocol, net }, { MOVIE, SHOW, SAUL }) => {
     protocol.handle('https', req => {
       const u = decodeURIComponent(req.url)
+      const ok = json => new Response(JSON.stringify(json), { headers: { 'content-type': 'application/json', 'access-control-allow-origin': '*' } })
+      // German: VidSync lists a German track for the series only; Filmpalast (WebStreamr) has nothing
+      if (u.includes('vidsync.pro/api/v9/datasheet/')) return ok({ audioTracks: (u.includes('/tv/') ? ['en', 'de'] : ['en']).map(language => ({ language })) })
+      if (u.includes('webstreamr')) return ok({ streams: [] })
       if (!u.includes('cinemeta')) return net.fetch(req, { bypassCustomProtocolHandlers: true })
       let json
-      if (u.includes('/meta/series/')) json = { meta: { ...SHOW, genres: ['Crime', 'Drama'], country: 'United States', videos: [] } }
+      if (u.includes('/meta/series/')) json = { meta: { ...SHOW, genres: ['Crime', 'Drama'], country: 'United States', moviedb_id: 1396, videos: [] } }
       else if (u.includes('/meta/movie/')) json = { meta: { ...MOVIE, genres: ['Animation'], country: 'Netherlands' } }
       else if (u.includes('search=')) json = { metas: u.includes('/movie/') ? [MOVIE, { ...MOVIE, id: 'tt0000002', name: 'Sintel 2' }] : [SHOW] }
       else if (u.includes('genre=Crime')) json = { metas: u.includes('/series/') ? [{ ...SHOW, genres: ['Crime'], country: 'United States' }, { ...SAUL, genres: ['Crime'], country: 'United States' }] : [] }
       else json = { metas: [u.includes('/series/') ? SHOW : MOVIE] }
-      return new Response(JSON.stringify(json), { headers: { 'content-type': 'application/json', 'access-control-allow-origin': '*' } })
+      return ok(json)
     })
   }, { MOVIE, SHOW, SAUL })
   await page.reload()
@@ -40,17 +44,21 @@ const SAUL = { ...SHOW, id: 'tt3032476', name: 'Better Call Saul' }
   await page.click('#f-type button[data-type="movie"]')
   await until(['Sintel', 'Sintel 2'])
   await page.click('#f-type button[data-type="all"]')
-  await page.waitForFunction(() => [...document.querySelectorAll('#f-lang option')].map(o => o.value).join() === ',Dutch,English')
+  assert.strictEqual(await page.$('#f-lang'), null, 'language filter gone')
   await page.selectOption('#f-genre', 'Crime')
   await until(['Breaking Bad'])
   await page.selectOption('#f-genre', '')
-  await page.selectOption('#f-lang', 'Dutch')
-  await until(['Sintel', 'Sintel 2'])
-  await page.selectOption('#f-genre', 'Crime')
-  await page.waitForFunction(() => /^No Dutch Crime titles/.test(document.getElementById('rhead').textContent))
+  await page.click('#f-de')
+  await until(['Breaking Bad'])
+  assert.strictEqual(await page.getAttribute('#f-de', 'aria-pressed'), 'true')
+  await page.selectOption('#f-genre', 'Animation')
+  await page.waitForFunction(() => /^No German Animation titles/.test(document.getElementById('rhead').textContent))
   await page.click('#f-clear')
   await until(['Breaking Bad', 'Sintel', 'Sintel 2'])
-  console.log('ok — filters: type, genre, language (most common first), nothing-left message, clear')
+  // answers are remembered on the device
+  const seen = await page.evaluate(() => JSON.parse(localStorage.german))
+  assert.deepStrictEqual(Object.fromEntries(Object.entries(seen).map(([k, v]) => [k, v[0]])), { tt0903747: true, tt1727824: false, tt0000002: false })
+  console.log('ok — filters: type, genre, German (VidSync / Filmpalast lookup, remembered), nothing-left message, clear')
 
   await page.fill('#q', 'sin')
   await page.waitForFunction(() => !document.getElementById('suggest').hidden && document.querySelector('#suggest .opt mark')?.textContent === 'Sin')

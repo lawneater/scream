@@ -220,6 +220,45 @@ function fullMeta (m) {
   return metaCache.get(k)
 }
 
+// ---------- German audio: can a title play in German here? ----------
+// The same sources the player uses: a German track in VidSync's list (fast, asked first), else a Filmpalast stream.
+// Series count by S1E1. Six titles at a time; answers kept on the device, yes for 3 days, no for 1 (sources add
+// titles); a failed lookup isn't kept. deListener: the view to redraw as answers come in.
+const deSeen = stored('german', {})
+const deJobs = new Map(), deQueue = [], deTried = new Set()
+let deActive = 0, deTimer, deListener = null
+const germanOk = m => { const a = deSeen[m.id]; return a && Date.now() - a[1] < (a[0] ? 3 : 1) * 864e5 ? a[0] : undefined }
+const deUnknown = m => germanOk(m) === undefined && !deTried.has(m.id) // not answered, and not failed this session
+function checkGerman (m) {
+  if (germanOk(m) !== undefined) return Promise.resolve()
+  if (!deJobs.has(m.id)) deJobs.set(m.id, new Promise(done => { deQueue.push([m, done]); deNext() }))
+  return deJobs.get(m.id)
+}
+function deNext () {
+  while (deActive < 6 && deQueue.length) {
+    const [m, done] = deQueue.shift()
+    deActive++
+    germanCheck(m).then(ok => {
+      if (ok !== null) { deSeen[m.id] = [ok, Date.now()]; localStorage.german = JSON.stringify(deSeen) }
+    }, () => {}).finally(() => {
+      deTried.add(m.id)
+      deActive--
+      done()
+      deNext()
+      clearTimeout(deTimer)
+      deTimer = setTimeout(() => deListener?.(), 300)
+    })
+  }
+}
+async function germanCheck (m) {
+  const tmdb = m.moviedb_id || (await fullMeta(m))?.moviedb_id
+  const c = { imdb: m.id, tmdb, s: m.type === 'series' ? 1 : 0, e: m.type === 'series' ? 1 : 0 }
+  const langs = tmdb ? await dubLangs(c) : []
+  if (langs?.some(l => l.startsWith('de'))) return true
+  if (await germanStream(c)) return true
+  return langs === null ? null : false
+}
+
 // match quality: exact, starts with, a word starts with, contains, every word in it, else whatever Cinemeta matched
 const norm = s => (s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
 function matchScore (name, q) {
@@ -249,7 +288,7 @@ function searchBoth (q) {
 }
 
 // filt: what the results show. With words it filters the search; without, it browses the popular catalogues.
-const filt = { type: 'all', genre: '', lang: '' }
+const filt = { type: 'all', genre: '', de: false }
 let found = { q: '', items: [], full: new Map(), browse: false, skip: 0, more: false }
 let searchRun = 0
 
@@ -307,30 +346,33 @@ function renderResults () {
   const byType = items.filter(m => filt.type === 'all' || m.type === filt.type)
   let list = byType
   if (filt.genre && (!browse || filt.genre !== serverGenre(filt.genre))) list =list.filter(m => genresOf(full.get(m.id)).includes(filt.genre))
-  if (filt.lang) list = list.filter(m => langOf(full.get(m.id)) === filt.lang)
+  // German: what the other filters let through is checked, and the results redraw as answers come in
+  const dePending = filt.de ? list.filter(deUnknown) : []
+  dePending.forEach(checkGerman)
+  deListener = dePending.length ? renderResults : null
+  if (filt.de) list = list.filter(m => germanOk(m) === true)
   if (!browse) list = rank(list, q)
   const pending = byType.filter(m => !full.has(m.id)).length
 
-  // options: every genre; languages from what was found, most common first (the picked one always stays)
-  const count = (f) => { const c = {}; for (const m of byType) { const k = full.get(m.id); if (k) for (const v of f(k)) c[v] = (c[v] || 0) + 1 } return c }
-  const gc = count(genresOf), lc = count(m => [langOf(m)].filter(Boolean))
+  // options: every genre, with how many of the results have it
+  const gc = {}
+  for (const m of byType) for (const g of genresOf(full.get(m.id))) gc[g] = (gc[g] || 0) + 1
   const genres = GENRES.filter(g => filt.type !== 'movie' || !SERIES_ONLY.has(g))
   fillSelect($('f-genre'), 'Any genre', genres.map(g => [g, browse || !gc[g] ? g : `${g} (${gc[g]})`]), filt.genre)
-  const langs = Object.keys(lc).sort((a, b) => (a === 'Other') - (b === 'Other') || lc[b] - lc[a] || a.localeCompare(b))
-  if (filt.lang && !langs.includes(filt.lang)) langs.unshift(filt.lang)
-  fillSelect($('f-lang'), 'Any language', langs.map(l => [l, lc[l] ? `${l} (${lc[l]})` : l]), filt.lang)
   for (const b of document.querySelectorAll('#f-type button')) b.classList.toggle('on', b.dataset.type === filt.type)
   $('f-genre').parentElement.classList.toggle('set', !!filt.genre)
-  $('f-lang').parentElement.classList.toggle('set', !!filt.lang)
-  $('f-clear').hidden = filt.type === 'all' && !filt.genre && !filt.lang
+  $('f-de').setAttribute('aria-pressed', filt.de)
+  $('f-clear').hidden = filt.type === 'all' && !filt.genre && !filt.de
 
-  const what = [filt.lang, filt.genre, { all: 'titles', movie: 'movies', series: 'series' }[filt.type]].filter(Boolean).join(' ')
+  const what = [filt.de && 'German', filt.genre, { all: 'titles', movie: 'movies', series: 'series' }[filt.type]].filter(Boolean).join(' ')
   $('rhead').textContent = browse
     ? `Popular ${what}`
     : list.length || pending ? `Results for “${q}”` : items.length
       ? `No ${what} among the results for “${q}”. Loosen the filters.`
       : `Nothing found for “${q}”. Check the spelling or try the original title.`
-  $('rnote').textContent = pending && (filt.genre || filt.lang) ? `Checking ${pending} more…` : browse && !list.length && !found.more ? 'Nothing here.' : ''
+  $('rnote').textContent = pending && filt.genre ? `Checking ${pending} more…`
+    : dePending.length ? `Checking ${dePending.length} titles for German…`
+      : browse && !list.length && !found.more ? 'Nothing here.' : ''
   $('rmore').hidden = !browse || !found.more
 
   const ids = list.map(m => m.id).join()
@@ -352,13 +394,13 @@ function fillSelect (sel, any, opts, value) {
 function setFilter (k, v) {
   filt[k] = v
   if (k === 'type' && v === 'movie' && SERIES_ONLY.has(filt.genre)) filt.genre = ''
-  if (found.browse && k !== 'lang') doSearch('') // type + genre are the catalogue's, the language is ours
+  if (found.browse && k !== 'de') doSearch('') // type + genre are the catalogue's, German is ours
   else renderResults()
 }
 for (const b of document.querySelectorAll('#f-type button')) b.onclick = () => setFilter('type', b.dataset.type)
 $('f-genre').onchange = e => setFilter('genre', e.target.value)
-$('f-lang').onchange = e => setFilter('lang', e.target.value)
-$('f-clear').onclick = () => { Object.assign(filt, { type: 'all', genre: '', lang: '' }); found.browse ? doSearch('') : renderResults() }
+$('f-de').onclick = () => setFilter('de', !filt.de)
+$('f-clear').onclick = () => { Object.assign(filt, { type: 'all', genre: '', de: false }); found.browse ? doSearch('') : renderResults() }
 $('rmore').onclick = async () => {
   const run = searchRun
   $('rmore').disabled = true
@@ -460,7 +502,7 @@ function suggestEmpty () {
   for (const g of GENRES.filter(g => !SERIES_ONLY.has(g) || OWN_GENRES[g])) {
     const c = opt(Object.assign(document.createElement('span'), { className: 'chip', textContent: g }), () => {
       qbox.value = ''
-      Object.assign(filt, { genre: g, lang: '' })
+      filt.genre = g
       doSearch('')
     })
     chips.append(c)
@@ -765,8 +807,9 @@ async function showMood (box, name, genres, recsP, live) {
 
 // ---------- Movies / Series: the whole catalogue, filtered, endless scroll ----------
 // Cinemeta pages 50 at a time. Popular and Top rated filter genre on the server; a year (or Newest, which walks back
-// one year at a time) uses the year catalogue, so the genre is filtered here, like language and rating always are.
-const bst = { type: 'movie', sort: 'top', genre: '', year: '', lang: '', rating: 0, items: [], skip: 0, cursor: 0, done: false, loading: false, run: 0, shown: 0 }
+// one year at a time) uses the year catalogue, so the genre is filtered here, like rating and German always are.
+// German stays on across Movies / Series until cleared.
+const bst = { type: 'movie', sort: 'top', genre: '', year: '', de: false, rating: 0, items: [], skip: 0, cursor: 0, done: false, loading: false, run: 0, shown: 0 }
 const THIS_YEAR = new Date().getFullYear()
 {
   const ys = $('b-year')
@@ -778,7 +821,7 @@ function openBrowse (type, preset = null) {
   show('browse')
   setTab(type)
   if (preset || bst.type !== type || !bst.items.length) {
-    Object.assign(bst, { type, sort: 'top', genre: '', year: '', lang: '', rating: 0 }, preset || {})
+    Object.assign(bst, { type, sort: 'top', genre: '', year: '', rating: 0 }, preset || {})
     resetBrowse()
   } else renderBrowse(true)
 }
@@ -790,11 +833,11 @@ function resetBrowse () {
   loadBrowse()
 }
 
-const passes = m => m.poster &&
+const passes = (m, de = bst.de) => m.poster &&
   (!bst.genre || genresOf(m).includes(bst.genre)) &&
-  (!bst.lang || langOf(m) === bst.lang) &&
   (!bst.rating || Recommend.ratingOf(m) >= bst.rating) &&
-  (bst.sort !== 'new' || released(m))
+  (bst.sort !== 'new' || released(m)) &&
+  (!de || germanOk(m) === true)
 
 function browsePath () {
   const skip = bst.skip ? `skip=${bst.skip}` : ''
@@ -803,16 +846,24 @@ function browsePath () {
   return `catalog/${bst.type}/${bst.sort === 'rated' ? 'imdbRating' : 'top'}${extra ? '/' + extra : ''}`
 }
 
-// fetch pages until 24 more titles pass the filters (at most 8 pages a go), or the catalogue runs out
+// fetch pages until 24 more titles pass the filters (at most 8 pages a go, 3 with German: each title is looked
+// up), or the catalogue runs out. German: every loaded title the other filters let through is checked first.
 async function loadBrowse () {
   if (bst.loading || bst.done) return
   bst.loading = true
   const run = bst.run
   $('bnote').textContent = 'Loading…'
   $('bmore').hidden = true
-  let added = 0
+  const shown = () => bst.items.filter(m => passes(m)).length, before = shown()
   try {
-    for (let pages = 0; added < 24 && pages < 8 && !bst.done; pages++) {
+    for (let pages = 0; ; pages++) {
+      if (bst.de) {
+        const todo = bst.items.filter(m => passes(m, false) && deUnknown(m))
+        if (todo.length) $('bnote').textContent = `Checking ${todo.length} titles for German…`
+        await Promise.all(todo.map(checkGerman))
+        if (run !== bst.run) return
+      }
+      if (shown() - before >= 24 || pages >= (bst.de ? 3 : 8) || bst.done) break
       const metas = (await cm(browsePath())).metas || []
       if (run !== bst.run) return
       if (!metas.length) {
@@ -822,12 +873,13 @@ async function loadBrowse () {
       }
       bst.skip += metas.length
       const have = new Set(bst.items.map(m => m.id))
-      for (const m of metas) if (!have.has(m.id)) { bst.items.push(m); have.add(m.id); if (passes(m)) added++ }
+      for (const m of metas) if (!have.has(m.id)) { bst.items.push(m); have.add(m.id) }
     }
   } catch (e) {
     if (run === bst.run) status(`Couldn't load more: ${e.message}`)
   } finally {
-    if (run === bst.run) { bst.loading = false; renderBrowse(false) }
+    // German answers can let earlier titles in, so that list is drawn whole to keep the catalogue's order
+    if (run === bst.run) { bst.loading = false; renderBrowse(bst.de) }
   }
 }
 
@@ -838,15 +890,11 @@ function renderBrowse (full) {
   fillSelect($('b-genre'), 'Any genre', GENRES.filter(g => bst.type === 'series' || !SERIES_ONLY.has(g)).map(g => [g, g]), bst.genre)
   $('b-year').value = bst.year
   $('b-rating').value = String(bst.rating)
-  const lc = {}
-  for (const m of bst.items) { const l = langOf(m); if (l) lc[l] = (lc[l] || 0) + 1 }
-  const langs = Object.keys(lc).sort((a, b) => (a === 'Other') - (b === 'Other') || lc[b] - lc[a] || a.localeCompare(b))
-  if (bst.lang && !langs.includes(bst.lang)) langs.unshift(bst.lang)
-  fillSelect($('b-lang'), 'Any language', langs.map(l => [l, l]), bst.lang)
-  for (const [id, on] of [['b-genre', bst.genre], ['b-year', bst.year], ['b-lang', bst.lang], ['b-rating', bst.rating]]) $(id).parentElement.classList.toggle('set', !!on)
-  $('b-clear').hidden = !bst.genre && !bst.year && !bst.lang && !bst.rating
+  $('b-de').setAttribute('aria-pressed', bst.de)
+  for (const [id, on] of [['b-genre', bst.genre], ['b-year', bst.year], ['b-rating', bst.rating]]) $(id).parentElement.classList.toggle('set', !!on)
+  $('b-clear').hidden = !bst.genre && !bst.year && !bst.de && !bst.rating
 
-  const visible = bst.items.filter(passes)
+  const visible = bst.items.filter(m => passes(m))
   if (full) { $('bcards').replaceChildren(); bst.shown = 0 }
   $('bcards').append(...visible.slice(bst.shown).map(m => card(m)))
   bst.shown = visible.length
@@ -859,16 +907,17 @@ function renderBrowse (full) {
 
 function setBrowse (k, v) {
   bst[k] = v
-  if (k === 'lang' || k === 'rating') return renderBrowse(true) // ours: no new fetch needed (the sentinel loads more if few pass)
+  if (k === 'de') { renderBrowse(true); return loadBrowse() } // checks what's loaded, then loads on
+  if (k === 'rating') return renderBrowse(true) // ours: no new fetch needed (the sentinel loads more if few pass)
   if (k === 'genre' && (bst.year || bst.sort === 'new')) return renderBrowse(true) // filtered here for the year catalogue
   resetBrowse()
 }
 for (const b of document.querySelectorAll('#b-sort button')) b.onclick = () => setBrowse('sort', b.dataset.sort)
 $('b-genre').onchange = e => setBrowse('genre', e.target.value)
 $('b-year').onchange = e => setBrowse('year', e.target.value)
-$('b-lang').onchange = e => setBrowse('lang', e.target.value)
+$('b-de').onclick = () => setBrowse('de', !bst.de)
 $('b-rating').onchange = e => setBrowse('rating', +e.target.value)
-$('b-clear').onclick = () => { Object.assign(bst, { genre: '', year: '', lang: '', rating: 0 }); resetBrowse() }
+$('b-clear').onclick = () => { Object.assign(bst, { genre: '', year: '', de: false, rating: 0 }); resetBrowse() }
 $('bmore').onclick = () => loadBrowse()
 new IntersectionObserver(es => { if (es.some(e => e.isIntersecting) && !$('browse').hidden) loadBrowse() }, { rootMargin: '800px' }).observe($('bsentinel'))
 
@@ -876,7 +925,7 @@ new IntersectionObserver(es => { if (es.some(e => e.isIntersecting) && !$('brows
 // The Streaming Catalogs add-on (keyless, like Cinemeta): Netflix + Netflix Kids, ~100 titles per list and no paging,
 // so every filter runs here. Its entries carry genres + country, so our own tags (Anime, K-Drama) work too.
 const NFX = 'https://7a82163c306e-stremio-netflix-catalog-addon.baby-beamup.club'
-const nst = { type: 'all', genre: '', lang: '', q: '' }
+const nst = { type: 'all', genre: '', de: false, q: '' }
 let nfx = { t: 0, p: null }
 function netflixTitles () {
   if (nfx.p && Date.now() - nfx.t < 15 * 60e3) return nfx.p
@@ -899,16 +948,20 @@ async function openNetflix () {
   try { renderNetflix(await netflixTitles()) } catch (e) { $('nnote').textContent = `Couldn't load the Netflix list: ${e.message}` }
 }
 
-// the search box matches every word against the title, the tags and the language; tags also without their
+// the search box matches every word against the title, the tags and the production language; tags also without their
 // punctuation, so "kdrama" finds K-Drama and "scifi" Sci-Fi
 const nhay = m => norm([m.name, ...genresOf(m), ...genresOf(m).map(g => g.replace(/[^a-z0-9]/gi, '')), langOf(m)].join(' '))
 function renderNetflix (all) {
   if ($('netflix').hidden) return
   const byType = all.filter(m => nst.type === 'all' || m.type === nst.type)
   const words = norm(nst.q).split(' ').filter(Boolean)
-  const list = byType.filter(m => (!nst.genre || genresOf(m).includes(nst.genre)) && (!nst.lang || langOf(m) === nst.lang) &&
-    words.every(w => nhay(m).includes(w)))
-  // options: the tags and languages this list holds, most common first (the picked one always stays)
+  const others = byType.filter(m => (!nst.genre || genresOf(m).includes(nst.genre)) && words.every(w => nhay(m).includes(w)))
+  // German: what the other filters let through is checked, and the list redraws as answers come in
+  const pending = nst.de ? others.filter(deUnknown) : []
+  pending.forEach(checkGerman)
+  deListener = pending.length ? () => netflixTitles().then(renderNetflix, () => {}) : null
+  const list = nst.de ? others.filter(m => germanOk(m) === true) : others
+  // options: the tags this list holds, most common first (the picked one always stays)
   const opts = (f, picked) => {
     const c = {}
     for (const m of byType) for (const v of f(m)) c[v] = (c[v] || 0) + 1
@@ -917,21 +970,20 @@ function renderNetflix (all) {
     return ks.map(k => [k, c[k] ? `${k} (${c[k]})` : k])
   }
   fillSelect($('n-genre'), 'Any genre', opts(genresOf, nst.genre), nst.genre)
-  fillSelect($('n-lang'), 'Any language', opts(m => [langOf(m)].filter(Boolean), nst.lang), nst.lang)
   for (const b of document.querySelectorAll('#n-type button')) b.classList.toggle('on', b.dataset.type === nst.type)
   $('n-genre').parentElement.classList.toggle('set', !!nst.genre)
-  $('n-lang').parentElement.classList.toggle('set', !!nst.lang)
-  $('n-clear').hidden = nst.type === 'all' && !nst.genre && !nst.lang && !nst.q
+  $('n-de').setAttribute('aria-pressed', nst.de)
+  $('n-clear').hidden = nst.type === 'all' && !nst.genre && !nst.de && !nst.q
   $('ncount').textContent = list.length === all.length ? `${all.length} titles` : `${list.length} of ${all.length}`
-  $('nnote').textContent = list.length ? '' : 'Nothing matches these filters.'
+  $('nnote').textContent = pending.length ? `Checking ${pending.length} titles for German…` : list.length ? '' : 'Nothing matches these filters.'
   $('ncards').replaceChildren(...list.map(m => card(m)))
 }
 const setNetflix = (k, v) => { nst[k] = v; netflixTitles().then(renderNetflix, () => {}) }
 for (const b of document.querySelectorAll('#n-type button')) b.onclick = () => setNetflix('type', b.dataset.type)
 $('n-q').oninput = e => setNetflix('q', e.target.value)
 $('n-genre').onchange = e => setNetflix('genre', e.target.value)
-$('n-lang').onchange = e => setNetflix('lang', e.target.value)
-$('n-clear').onclick = () => { $('n-q').value = ''; Object.assign(nst, { type: 'all', genre: '', lang: '', q: '' }); setNetflix('q', '') }
+$('n-de').onclick = () => setNetflix('de', !nst.de)
+$('n-clear').onclick = () => { $('n-q').value = ''; Object.assign(nst, { type: 'all', genre: '', de: false, q: '' }); setNetflix('q', '') }
 
 // header tabs
 for (const b of document.querySelectorAll('#tabs button')) {
@@ -1109,15 +1161,16 @@ const HOSTS = [
 // shortcut: VidStuck is gated by the same list: its streams come from MovieBox, one of VidSync's providers;
 // it may have a dub the list misses, give it its own check if that shows up
 const sheets = new Map()
-function hasDub (c) {
+function dubLangs (c) {
   const p = c.s ? `tv/${c.tmdb}/${c.s}/${c.e}` : `movie/${c.tmdb}/1/1`
   if (!sheets.has(p)) {
     sheets.set(p, fetch(`https://vidsync.pro/api/v9/datasheet/${p}`, { signal: AbortSignal.timeout(20000) })
       .then(r => r.ok ? r.json() : { audioTracks: [] }).then(j => (j.audioTracks || []).map(a => a.language || ''), () => null))
   }
-  // a failed lookup (null) doesn't hide the servers: better a dub that may be missing than none
-  return sheets.get(p).then(langs => !langs || langs.some(l => l.startsWith(pref('audio'))))
+  return sheets.get(p)
 }
+// a failed lookup (null) doesn't hide the servers: better a dub that may be missing than none
+const hasDub = c => dubLangs(c).then(langs => !langs || langs.some(l => l.startsWith(pref('audio'))))
 // VidStuck: TMDB ids; dubs by ISO code (`dubLang=de&dubType=1`)
 const vidstuck = c => `https://vidstuck.cc/embed/${c.s ? `tv/${c.tmdb}/${c.s}/${c.e}` : `movie/${c.tmdb}`}`
 
