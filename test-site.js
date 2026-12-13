@@ -23,6 +23,11 @@ const VIDEOS = [ep(0, 1, 'Special'), ep(1, 1, 'Pilot'), ep(1, 2, 'Cat in the Bag
     await app.evaluate(({ protocol, net }, { MOVIE, SHOW, VIDEOS, BG }) => {
       protocol.handle('https', req => {
         const u = decodeURIComponent(req.url)
+        // WebStreamr: a German HLS stream for Breaking Bad S1E1, nothing for anything else
+        if (u.includes('baby-beamup.club')) {
+          const streams = u.includes('tt0903747:1:1.json') ? [{ name: 'WebStreamrMBG\n🇩🇪\n720p', url: 'https://stream.test/hls/master.m3u8?t=1' }] : []
+          return new Response(JSON.stringify({ streams }), { headers: { 'content-type': 'application/json', 'access-control-allow-origin': '*' } })
+        }
         if (!u.includes('v3-cinemeta.strem.io')) return net.fetch(req, { bypassCustomProtocolHandlers: true })
         if (u.includes('-404.jpg')) return new Response('', { status: 404 })
         let json
@@ -72,9 +77,12 @@ const VIDEOS = [ep(0, 1, 'Special'), ep(1, 1, 'Pilot'), ep(1, 2, 'Cat in the Bag
   console.log('ok — next/prev across seasons, unaired skipped')
 
   await server('VidSync') // remembered as the SUB server
-  await prefs('de', 'de') // the player switches to the German dub at once: the DUB row's first server
-  assert.deepStrictEqual(await page.$$eval('#servers .srow', r => r.map(x => x.textContent)), ['Original audioVidStuckVidsrcVidSync', 'DubbedVidSyncVidStuck'])
+  await prefs('de', 'de') // German: Filmpalast first, its direct stream in our own video element, the iframe hidden
+  assert.deepStrictEqual(await page.$$eval('#servers .srow', r => r.map(x => x.textContent)), ['Original audioVidStuckVidsrcVidSync', 'DubbedFilmpalastVidSyncVidStuck'])
+  await page.waitForFunction(() => !document.getElementById('video').hidden && document.getElementById('embed').hidden)
+  await page.click('#servers .srow:nth-child(2) >> text="VidSync"') // the DUB row's VidSync: back to the iframe
   assert.strictEqual(await src(), 'https://vidsync.pro/embed/tv/1396/1/1?aegis=bypass&dubLang=German&subtitle=German')
+  assert(await page.$eval('#video', v => v.hidden && v.paused), 'the direct stream stops')
   await page.click('#servers .srow:nth-child(2) >> text="VidStuck"') // the DUB row's VidStuck
   assert.strictEqual(await src(), 'https://vidstuck.cc/embed/tv/1396/1/1?dubLang=de&dubType=1')
   await prefs('en', 'off')
@@ -83,7 +91,7 @@ const VIDEOS = [ep(0, 1, 'Special'), ep(1, 1, 'Pilot'), ep(1, 2, 'Cat in the Bag
   assert.strictEqual(await src(), 'https://vidsync.pro/embed/tv/1396/1/1?aegis=bypass&subtitle=German')
   await server('Vidsrc')
   assert.strictEqual(await src(), 'https://vidsrc.me/embed/tv/tt0903747/1/1?ds_lang=de')
-  console.log('ok — language preferences: dub (VidSync, VidStuck), native → remembered SUB server')
+  console.log('ok — language preferences: dub (Filmpalast German stream, VidSync, VidStuck), native → remembered SUB server')
 
   await page.click('#back')
   await page.waitForSelector('#eps .ep.seen')
@@ -116,8 +124,9 @@ const VIDEOS = [ep(0, 1, 'Special'), ep(1, 1, 'Pilot'), ep(1, 2, 'Cat in the Bag
   assert(await page.$eval('#next', b => b.hidden), 'no prev/next for movies')
   await server('VidSync')
   assert.strictEqual(await src(), 'https://vidsync.pro/embed/movie/45745?aegis=bypass&subtitle=German')
-  await prefs('de', 'de') // a dub language → the DUB row appears and plays first
+  await prefs('de', 'de') // a dub language → the DUB row plays first; Filmpalast has no German for this one → next
   assert.strictEqual(await src(), 'https://vidsync.pro/embed/movie/45745?aegis=bypass&dubLang=German&subtitle=German')
+  assert(await page.locator('#servers button', { hasText: 'Filmpalast' }).isDisabled(), 'Filmpalast marked empty')
   await prefs('native', 'de')
   await server('Vidsrc')
   console.log('ok — movie plays on every server:', await src())

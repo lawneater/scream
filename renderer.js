@@ -1075,9 +1075,9 @@ const langName = code => lang(code)?.[1] || code // VidSync takes the English na
 // Each host says which id it takes (`id: 'imdb' | 'tmdb'`) and how it reads language:
 //   audio → VidSync `dubLang` (English name), VidStuck `dubLang` (ISO code)
 //   subs  → VidSync `subtitle` (English name), Vidsrc `ds_lang` (ISO code)
-// Few servers, the best ones (quality over quantity): VidStuck, Vidsrc and VidSync.
-// WebStreamr (German releases via a Stremio add-on) was dropped 2026-12-13: 4 in 10 of its VOE links were already
-// deleted, Firestream stays blank in the app, Doodstream won't embed, and VOE brings its own video ads.
+// Few servers, the best ones (quality over quantity): VidStuck, Vidsrc and VidSync; Filmpalast for German.
+// WebStreamr's embed pages (VOE, Firestream, Doodstream) were dropped 2026-12-13: 4 in 10 VOE links were already
+// deleted, the others don't embed, and VOE brings its own video ads. Its direct HLS streams are what's used now.
 //
 // Aegis Shield: VidSync's anti-bot walls an embedded Electron with "Automated Browser Detected" — its
 // bot-detect reads the Electron fingerprint, so a spoofed UA alone does not clear it. `?aegis=bypass`
@@ -1097,6 +1097,8 @@ const HOSTS = [
   { group: 'sub', name: 'VidSync', id: 'tmdb',
     url: c => qs(vidsync(c), { ...(pref('subs') !== 'off' && { subtitle: langName(pref('subs')) }) }) },
   // dubs: the audio language comes from the Language button, so these are one server each, not one per language
+  // Filmpalast: German only, a direct stream in our own player (no hoster page, no ads); null when there's none
+  { group: 'dub', name: 'Filmpalast', id: 'imdb', lang: 'de', direct: true, url: germanStream },
   { group: 'dub', name: 'VidSync', id: 'tmdb',
     url: c => qs(vidsync(c), { dubLang: langName(pref('audio')), ...(pref('subs') !== 'off' && { subtitle: langName(pref('subs')) }) }) },
   { group: 'dub', name: 'VidStuck', id: 'tmdb', url: c => qs(vidstuck(c), { dubLang: pref('audio'), dubType: 1 }) },
@@ -1106,6 +1108,45 @@ const vidstuck = c => `https://vidstuck.cc/embed/${c.s ? `tv/${c.tmdb}/${c.s}/${
 
 // VidSync: TMDB ids, and the aegis flag that gets an embedded Electron past its shield
 const vidsync = c => `https://vidsync.pro/embed/${c.s ? `tv/${c.tmdb}/${c.s}/${c.e}` : `movie/${c.tmdb}`}${AEGIS}`
+
+// WebStreamr (community Stremio add-on, IMDb ids, CORS *) finds German releases on German sites. Its direct streams
+// (Vidsonic, Vidara, from Filmpalast) are HLS, H.264 + AAC, audio tagged "ger", served with CORS * and no header
+// checks, so hls.js plays them in #video. In a test of 18 titles: 7 of 12 films had one, 1 of 6 series.
+// shortcut: one community instance (the official one shut down); swap WS for another instance when it dies
+const WS = 'https://87d6a6ef6b58-webstreamrmbg-dev.baby-beamup.club/' + encodeURIComponent(JSON.stringify({ de: 'on' }))
+async function germanStream (c) {
+  const id = c.s ? `series/${c.imdb}:${c.s}:${c.e}` : `movie/${c.imdb}`
+  const res = await fetch(`${WS}/stream/${id}.json`, { signal: AbortSignal.timeout(25000) }).catch(() => null)
+  const streams = (await res?.json().catch(() => null))?.streams || []
+  return streams.find(s => /🇩🇪/u.test(s.name || '') && /\.m3u8(\?|$)/.test(s.url || ''))?.url || null
+}
+
+// HLS in #video: hls.js wherever Media Source Extensions exist (Windows, Android), else the native player (iPhone)
+// shortcut: hls.js comes from the CDN, pinned, on first use; vendor it if the CDN is ever a problem
+const HLS_JS = 'https://cdn.jsdelivr.net/npm/hls.js@1.7.5/dist/hls.mjs'
+let hls = null, directRun = 0
+async function playDirect (url) {
+  stopDirect()
+  const run = directRun
+  embed.src = 'about:blank'
+  embed.hidden = true
+  video.hidden = false
+  if (window.MediaSource) {
+    const { default: Hls } = await import(HLS_JS)
+    if (run !== directRun) return // another server was picked while hls.js loaded
+    hls = new Hls()
+    hls.on(Hls.Events.ERROR, (_, d) => { if (d.fatal) status(`Stream error: ${d.details}`) })
+    hls.loadSource(url)
+    hls.attachMedia(video)
+  } else video.src = url
+  video.play().catch(() => {})
+}
+function stopDirect () {
+  directRun++
+  hls?.destroy()
+  hls = null
+  video.pause()
+}
 
 function qs (base, params) {
   const q = new URLSearchParams(Object.entries(params).filter(([, v]) => v != null && v !== false))
@@ -1140,15 +1181,34 @@ function renderServers () {
     const row = document.createElement('div')
     row.className = 'srow'
     row.innerHTML = `<span class="glabel">${group === 'sub' ? 'Original audio' : 'Dubbed'}</span>`
-    for (const h of HOSTS.filter(h => h.group === group)) {
+    for (const h of HOSTS.filter(h => h.group === group && (!h.lang || h.lang === pref('audio')))) {
       const b = document.createElement('button')
       b.textContent = h.name
       if (!cur[h.id]) { b.disabled = true; b.title = `this title has no ${h.id === 'tmdb' ? 'TMDB' : 'IMDb'} id` }
       else {
-        b.onclick = () => {
+        b.onclick = async () => {
           for (const x of bar.querySelectorAll('button')) x.classList.toggle('on', x === b)
           if (h.group === 'sub') localStorage.host = h.name // the sub server that worked last time is tried first next time
-          embed.src = h.url(cur)
+          if (!h.direct) {
+            stopDirect()
+            video.hidden = true
+            embed.hidden = false
+            embed.src = h.url(cur)
+            return
+          }
+          // a direct stream is looked up first: say so, and drop the answer if another server or episode was picked
+          const at = cur.imdb + cur.s + cur.e
+          stopDirect()
+          embed.src = 'about:blank'
+          status(`${h.name}: looking for a German stream…`)
+          const url = await h.url(cur)
+          if (!b.classList.contains('on') || at !== cur.imdb + cur.s + cur.e) return
+          if (url) { status(''); return playDirect(url) }
+          // none for this title: say so on the button, move on to the next server in the row
+          b.disabled = true
+          b.title = 'no German stream for this title'
+          status(`${h.name}: no German stream for this title`)
+          usable.find(([x, xb]) => x.group === h.group && !xb.disabled)?.[1].onclick()
         }
         usable.push([h, b])
       }
@@ -1225,6 +1285,7 @@ $('play').onclick = async () => {
   try {
     const { url, name } = await window.scream.stream($('magnet').value.trim())
     window.__name = name
+    stopDirect() // a German HLS stream may still hold the video element
     video.src = url
     setSource('p2p')
     video.play().catch(() => {})
