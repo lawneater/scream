@@ -30,6 +30,7 @@ struct WebView: UIViewRepresentable {
             config.userContentController.addUserScript(WKUserScript(source: filter + ";patchSubtitleDownloads()",
                                                                     injectionTime: .atDocumentStart, forMainFrameOnly: false))
         }
+        config.userContentController.addScriptMessageHandler(NativeFetch(), contentWorld: .page, name: "screamFetch")
         let web = WKWebView(frame: .zero, configuration: config)
         web.uiDelegate = context.coordinator
         web.navigationDelegate = context.coordinator
@@ -50,6 +51,24 @@ struct WebView: UIViewRepresentable {
     }
 
     func updateUIView(_ uiView: WKWebView, context: Context) {}
+}
+
+// reanime's anime episode lookup sends no CORS header, so the page asks here (like Electron's main process and the
+// Android bridge): `await webkit.messageHandlers.screamFetch.postMessage(url)` gives the body. Only the app's own
+// page may ask (embeds run in frames too), and only for that one API.
+final class NativeFetch: NSObject, WKScriptMessageHandlerWithReply {
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage,
+                               replyHandler: @escaping (Any?, String?) -> Void) {
+        guard message.frameInfo.isMainFrame, let s = message.body as? String,
+              s.hasPrefix("https://reanime.cz/api/flix/"), let url = URL(string: s) else { return replyHandler(nil, "not allowed") }
+        var req = URLRequest(url: url, timeoutInterval: 15)
+        req.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1",
+                     forHTTPHeaderField: "User-Agent")
+        URLSession.shared.dataTask(with: req) { data, response, error in
+            let text = (response as? HTTPURLResponse)?.statusCode == 200 ? data.flatMap { String(data: $0, encoding: .utf8) } : nil
+            DispatchQueue.main.async { text != nil ? replyHandler(text, nil) : replyHandler(nil, error?.localizedDescription ?? "HTTP error") }
+        }.resume()
+    }
 }
 
 final class Guard: NSObject, WKUIDelegate, WKNavigationDelegate {

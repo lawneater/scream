@@ -1219,7 +1219,7 @@ const hasDub = c => dubLangs(c).then(langs => !langs || langs.some(l => l.starts
 // ---------- anime: Re:ANIME's player (flixcloud.cc) ----------
 // One player for anime: 1080p, autoplay, intro/outro skip, resume, English dub. An episode's player link only comes
 // from reanime.cz's own server (`/api/flix/<AniList id>/<episode>?mal=<MAL id>`), which sends no CORS header, so the
-// app fetches it natively: Electron's main process, Android's bridge. The iPhone app has neither: no anime servers there.
+// app fetches it natively: Electron's main process, Android's bridge, the iPhone app's message handler.
 // shortcut: reanime's private, undocumented API (read from its site 2026-12-14); when it changes or blocks us the
 // anime servers grey out ("not found") and the others still play
 // IMDb → AniList / MAL: ARM (arm.haglund.dev, CORS open), one entry per anime season with its TVDB season, which is
@@ -1228,9 +1228,11 @@ const hasDub = c => dubLangs(c).then(langs => !langs || langs.some(l => l.starts
 const nativeWait = new Map()
 let nativeId = 0
 window.__native = (id, body) => { const w = nativeWait.get(id); nativeWait.delete(id); body ? w?.[0](body) : w?.[1](new Error('fetch failed')) }
-const canNative = () => !!(window.scream?.fetchSub || window.ScreamAndroid)
+const iosFetch = () => window.webkit?.messageHandlers?.screamFetch
+const canNative = () => !!(window.scream?.fetchSub || window.ScreamAndroid || iosFetch())
 function nativeText (url) {
   if (window.scream?.fetchSub) return window.scream.fetchSub(url)
+  if (iosFetch()) return iosFetch().postMessage(url) // the reply comes back as the promise's value
   return new Promise((resolve, reject) => { const id = ++nativeId; nativeWait.set(id, [resolve, reject]); window.ScreamAndroid.fetch(id, url) })
 }
 // the ARM entries for a title; [] for anything that isn't anime
