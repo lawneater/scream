@@ -66,12 +66,21 @@ const VIDEOS = [ep(0, 1, 'Special'), ep(1, 1, 'Pilot'), ep(1, 2, 'Cat in the Bag
   const prefs = async (audio, subs) => { await page.click('#settingsbtn'); await page.selectOption('#pref-audio', audio); await page.selectOption('#pref-subs', subs); await page.click('#settings .primary') }
 
   await page.click('#eps .ep:nth-child(2)') // S01E02 — fresh profile: native audio, English subs → first SUB server
+  // fresh profile: native audio, English subs → Vidrift first, with our settings in its #hash
+  await page.waitForFunction(() => document.getElementById('embed').src === 'https://embed.vidrift.net/embed2/play?k=1396-1-2#type=tv&id=1396&season=1&episode=2&autonext=0&autoskip=1&hide=episodes&sub=en')
+  // Vidrift's own messages: progress (as it posts it), then "can't play" → greyed, on to the next server, which is remembered
+  const postV = data => page.evaluate(d => dispatchEvent(new MessageEvent('message', { data: d, source: document.getElementById('embed').contentWindow })), data)
+  await postV({ type: 'vidrift:progress', tmdbId: '1396', mediaType: 'tv', season: 1, episode: 2, anilist: null, currentTime: 300, duration: 2900 })
+  assert.deepStrictEqual(JSON.parse(await page.evaluate(() => localStorage.progress))['tt0903747:1:2'], [300, 2900])
+  await postV({ type: 'vidrift:wont-play' })
   await page.waitForFunction(() => document.getElementById('embed').src === 'https://vidstuck.cc/embed/tv/1396/1/2')
+  assert(await page.$eval('#servers button', b => b.textContent === 'Vidrift' && b.disabled), 'Vidrift greyed out')
+  await page.evaluate(() => localStorage.removeItem('progress'))
   assert.match(await ptitle(), /S01E02 · Cat in the Bag/)
-  assert.deepStrictEqual(await page.$$eval('#servers .srow', r => r.map(x => x.textContent)), ['Original audioVidStuckVidsrcVidSync'], 'no Dubbed row on Original audio')
+  assert.deepStrictEqual(await page.$$eval('#servers .srow', r => r.map(x => x.textContent)), ['Original audioVidriftVidStuckVidsrcVidSync'], 'no Dubbed row on Original audio')
   assert.strictEqual(await page.$$eval('#pref-audio option', o => o.length), 15, 'audio: Native + 14 dubbed languages')
   assert.strictEqual(await page.$$eval('#pref-subs option', o => o.length), 33, 'subtitles: Off + all 32 languages')
-  console.log('ok — episode plays on the first server, VidStuck:', await src())
+  console.log('ok — episode plays on Vidrift (our settings in its hash, its progress counted); it can\'t play → VidStuck:', await src())
 
   await page.click('#next')
   await page.waitForFunction(() => document.getElementById('embed').src.endsWith('/tv/1396/2/1'))
@@ -131,7 +140,7 @@ const VIDEOS = [ep(0, 1, 'Special'), ep(1, 1, 'Pilot'), ep(1, 2, 'Cat in the Bag
 
   await server('VidSync') // remembered as the SUB server
   await prefs('de', 'de') // German: Filmpalast first, its direct stream in our own video element, the iframe hidden
-  assert.deepStrictEqual(await page.$$eval('#servers .srow', r => r.map(x => x.textContent)), ['Original audioVidStuckVidsrcVidSync', 'DubbedFilmpalastVidSyncVidStuck'])
+  assert.deepStrictEqual(await page.$$eval('#servers .srow', r => r.map(x => x.textContent)), ['Original audioVidriftVidStuckVidsrcVidSync', 'DubbedFilmpalastVidSyncVidStuck'])
   await page.waitForFunction(() => !document.getElementById('video').hidden && document.getElementById('embed').hidden)
   await page.click('#servers .srow:nth-child(2) >> text="VidSync"') // the DUB row's VidSync: back to the iframe
   assert.strictEqual(await src(), 'https://vidsync.pro/embed/tv/1396/1/1?aegis=bypass&dubLang=German&subtitle=German')

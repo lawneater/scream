@@ -60,15 +60,15 @@ const ARM = {
   await go('tt2560140', 3, 13)
   assert.strictEqual(await src(), 'https://flixcloud.cc/e/x104578e1?v=2&autoPlay=true&skI=true&skO=true')
   assert.deepStrictEqual(await asked(), ['104578/1?mal=38524'], 'S3E13 = the second AniList entry of season 3, episode 1')
-  assert.deepStrictEqual(await rows(), ['Original audioAnimeAnime 2VidStuckVidsrcVidSync'])
+  assert.deepStrictEqual(await rows(), ['Original audioAnimeAnime 2VidriftVidStuckVidsrcVidSync'])
   await go('tt2560140', 3, 12)
   assert.strictEqual(await src(), 'https://flixcloud.cc/e/x99147e12?v=2&autoPlay=true&skI=true&skO=true')
   console.log('ok — split season: S3E12 → first entry ep 12, S3E13 → second entry ep 1; the anime server plays first')
 
   await go('tt2560140', 1, 2) // reanime has nothing: both anime servers grey out, the next server plays
-  assert.strictEqual(await src(), 'https://vidstuck.cc/embed/tv/1429/1/2')
+  assert.strictEqual(await src(), 'https://embed.vidrift.net/embed2/play?k=1429-1-2#type=tv&id=1429&season=1&episode=2&autonext=0&autoskip=1&hide=episodes&sub=en')
   assert.deepStrictEqual(await page.$$eval('#servers button', b => b.slice(0, 2).map(x => x.disabled)), [true, true])
-  console.log('ok — an episode reanime lacks: anime servers greyed, VidStuck plays')
+  console.log('ok — an episode reanime lacks: anime servers greyed, Vidrift plays')
 
   await go('tt0388629', 2, 2) // One Piece: 4th episode in the list
   await src()
@@ -78,7 +78,7 @@ const ARM = {
   await page.evaluate(() => dispatchEvent(new MessageEvent('message', { data: { currentTime: 300, duration: 1420 }, source: document.getElementById('embed').contentWindow })))
   assert.deepStrictEqual(JSON.parse(await page.evaluate(() => localStorage.progress))['tt0388629:2:2'], [300, 1420])
   await page.evaluate(() => { localStorage.pref_skipintro = '0'; localStorage.pref_audio = 'en'; renderServers() })
-  assert.deepStrictEqual(await rows(), ['Original audioAnimeAnime 2VidStuckVidsrcVidSync', 'DubbedAnimeVidSyncVidStuck'])
+  assert.deepStrictEqual(await rows(), ['Original audioAnimeAnime 2VidriftVidStuckVidsrcVidSync', 'DubbedAnimeVidSyncVidStuck'])
   await page.waitForFunction(() => embed.src.includes('a=1'))
   assert.strictEqual(await page.$eval('#embed', e => e.src), 'https://flixcloud.cc/e/x21e4?v=2&autoPlay=true&skI=false&skO=false&start_at=300&a=1')
   console.log('ok — long runner counted straight through, progress from flixcloud, resume (start_at), intro skip off, English dub')

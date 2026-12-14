@@ -63,6 +63,8 @@ function forget (id) {
   localStorage.watched = JSON.stringify(id ? [...watched()].filter(k => !k.startsWith(id + ':')) : [])
   localStorage.progress = JSON.stringify(id ? Object.fromEntries(Object.entries(progress()).filter(([k]) => !k.startsWith(id + ':'))) : {})
 }
+// once: Vidrift (2026-12-14) is the better first server, so it replaces the remembered one; a later pick is remembered
+if (!localStorage.hostVidrift) { localStorage.host = 'Vidrift'; localStorage.hostVidrift = '1' }
 // once: until 2026-12-14 opening an episode marked it watched, so episodes from the resume point on were only opened
 if (!localStorage.watchedFix) {
   const hist = watchHistory()
@@ -1179,7 +1181,9 @@ const HOSTS = [
   // anime only (`anime`: the title has ARM entries and the app can fetch natively): first, they're the best for it
   { group: 'sub', name: 'Anime', anime: true, id: 'imdb', wait: 'finding the episode', url: c => animeUrl(c, 'HD-2', false) },
   { group: 'sub', name: 'Anime 2', anime: true, id: 'imdb', wait: 'finding the episode', url: c => animeUrl(c, 'HD-1', false) },
-  // VidStuck: best in the server test (5/5 titles, mostly 1080p), so it's tried first
+  // Vidrift (7movies' player): 1080p, no ads, resume, says when it ends or can't play: the first after anime
+  { group: 'sub', name: 'Vidrift', id: 'tmdb', url: c => vidrift(c) },
+  // VidStuck: best in the server test (5/5 titles, mostly 1080p)
   { group: 'sub', name: 'VidStuck', id: 'tmdb', url: c => vidstuck(c) },
   { group: 'sub', name: 'Vidsrc', id: 'imdb',
     url: c => `https://vidsrc.me/embed/${c.s ? `tv/${c.imdb}/${c.s}/${c.e}` : `movie/${c.imdb}`}${pref('subs') !== 'off' ? `?ds_lang=${pref('subs')}` : ''}` },
@@ -1290,6 +1294,21 @@ async function animeUrl (c, server, dub) {
   if (dub) u.searchParams.set('a', '1')
   return String(u)
 }
+
+// Vidrift: the player 7movies.mn embeds (read from its site and player code, 2026-12-14). TMDB ids, settings in the #hash:
+// `sub` (ISO code), `autoskip=1` skips intros, `autonext=0` leaves the next episode to our Auto Next, `hide=episodes`
+// its own list (ours is beside it). Two-way messages: it posts vidrift:progress / ended / wont-play, and takes
+// vidrift:resume. `?k=` makes every episode a new page: a change after the # alone doesn't reload it.
+const vidrift = c => `https://embed.vidrift.net/embed2/play?k=${c.s ? `${c.tmdb}-${c.s}-${c.e}` : c.tmdb}#` + new URLSearchParams({
+  type: c.s ? 'tv' : 'movie', id: c.tmdb, ...(c.s && { season: c.s, episode: c.e }),
+  autonext: 0, autoskip: localStorage.pref_skipintro !== '0' ? 1 : 0, hide: 'episodes',
+  ...(pref('subs') !== 'off' && { sub: pref('subs') }),
+})
+// once Vidrift has loaded: the saved position
+embed.addEventListener('load', () => {
+  const at = cur && progress()[epKey()]
+  if (at && embed.src.startsWith('https://embed.vidrift.net/')) embed.contentWindow?.postMessage({ type: 'vidrift:resume', currentTime: at[0] }, 'https://embed.vidrift.net')
+})
 
 // VidStuck: TMDB ids; dubs by ISO code (`dubLang=de&dubType=1`)
 const vidstuck = c => `https://vidstuck.cc/embed/${c.s ? `tv/${c.tmdb}/${c.s}/${c.e}` : `movie/${c.tmdb}`}`
@@ -1457,8 +1476,9 @@ addEventListener('message', ev => {
   // seconds after a load it may still be the last page's
   const bare = m && !m.type && typeof m.currentTime === 'number' && typeof m.duration === 'number'
   if (bare && Date.now() - loadedAt < 3000) return
-  if (/ended|complete/i.test(m?.playerStatus || m?.data?.player_status || '')) upNext()
-  const p = bare ? m : m?.type === 'VIDEO_PROGRESS' ? m.payload : m?.type === 'PLAYER_EVENT' ? m.data : null
+  if (/ended|complete/i.test(m?.playerStatus || m?.data?.player_status || '') || m?.type === 'vidrift:ended') upNext()
+  if (m?.type === 'vidrift:wont-play') return skipServer('this server can\'t play this title')
+  const p = bare || m?.type === 'vidrift:progress' ? m : m?.type === 'VIDEO_PROGRESS' ? m.payload : m?.type === 'PLAYER_EVENT' ? m.data : null
   if (!p) return
   const info = p.player_info || p, id = String(info.imdb || info.tmdbId || '')
   if (id && id !== cur.imdb && id !== String(cur.tmdb)) return // the last title's page, still unloading
@@ -1474,6 +1494,16 @@ addEventListener('message', ev => {
 })
 video.addEventListener('timeupdate', () => { if (directOn) onProgress(video.currentTime, video.duration) })
 
+// the playing server says it can't play this: grey it out, on to the next one in its row
+function skipServer (why) {
+  const b = document.querySelector('#servers button.on')
+  if (!b) return
+  b.disabled = true
+  b.title = why
+  const next = [...b.parentElement.querySelectorAll('button')].find(x => !x.disabled)
+  if (next) next.click()
+  else status(`${b.textContent}: ${why}`)
+}
 let serverRun = 0 // every server pick (and every episode) counts up: a slow lookup for an older pick is dropped
 function renderServers () {
   const bar = $('servers')
