@@ -366,6 +366,10 @@ dialog::backdrop { background: rgba(10, 8, 18, .7); }
 .ep p { margin: 4px 0 0; color: #cfc8de; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .ep.seen img { opacity: .55; }
 .ep.seen b::after { content: "  ✓ watched"; color: var(--lilac); font-size: 13px; font-weight: 600; }
+.ep.now { box-shadow: inset 3px 0 0 var(--amber); }
+.ep.now .when::after { content: " · continue here"; color: var(--amber); font-weight: 600; }
+.ep .bar { display: block; max-width: 220px; height: 4px; margin: 6px 0 2px; border-radius: 2px; background: var(--line);
+  background-image: linear-gradient(var(--amber), var(--amber)); background-size: var(--p) 100%; background-repeat: no-repeat; }
 
 /* ---------- player ---------- */
 #player { padding: 0 var(--gutter) 32px; }

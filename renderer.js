@@ -17,7 +17,7 @@ let cur = null // current title: { type, id, imdb, name, s, e }
 
 function show (v) {
   for (const x of VIEWS) $(x).hidden = x !== v
-  if (v !== 'player') { embed.src = 'about:blank'; video.pause() }
+  if (v !== 'player') { setEmbed('about:blank'); stopDirect() } // stops a German stream's downloads too
   if (v === 'results' || v === 'title' || v === 'player') setTab('')
 }
 // the header tabs: Home, Discover, Movies, Series
@@ -44,15 +44,27 @@ function cm (path) {
 }
 const enc = encodeURIComponent
 
-// watch history, kept only on this device (localStorage, never synced): last played episode per title
-// (Continue Watching, Watched Movies, resume) + every episode/movie played (✓ marks; a movie is <id>:0:0)
+// watch history, kept only on this device (localStorage, never synced): the episode to continue per title
+// (Continue Watching, Watched Movies, resume), every episode/movie watched to 90 % (✓ marks; a movie is <id>:0:0)
+// and how far unfinished ones got (progress: <id>:<s>:<e> → [seconds, duration])
 const stored = (k, d) => { try { return JSON.parse(localStorage[k]) } catch { return d } }
 const watchHistory = () => stored('history', [])
 const watched = () => new Set(stored('watched', []))
-// forget one title (its resume point and every ✓ on it), or everything when no id is given
+const progress = () => stored('progress', {})
+// forget one title (its resume point, every ✓ and progress on it), or everything when no id is given
 function forget (id) {
   localStorage.history = JSON.stringify(id ? watchHistory().filter(h => h.id !== id) : [])
   localStorage.watched = JSON.stringify(id ? [...watched()].filter(k => !k.startsWith(id + ':')) : [])
+  localStorage.progress = JSON.stringify(id ? Object.fromEntries(Object.entries(progress()).filter(([k]) => !k.startsWith(id + ':'))) : {})
+}
+// once: until 2026-12-14 opening an episode marked it watched, so episodes from the resume point on were only opened
+if (!localStorage.watchedFix) {
+  const hist = watchHistory()
+  localStorage.watched = JSON.stringify([...watched()].filter(k => {
+    const [id, s, e] = k.split(':').map((x, i) => i ? +x : x), h = hist.find(x => x.id === id)
+    return !h?.s || s < h.s || (s === h.s && e < h.e)
+  }))
+  localStorage.watchedFix = '1'
 }
 
 // ---------- home: catalogue rows ----------
@@ -1070,10 +1082,10 @@ async function openTitle (type, id) {
 function renderEps (season) {
   const list = $('eps')
   list.innerHTML = ''
-  const seen = watched()
+  const seen = watched(), prog = progress(), at = watchHistory().find(h => h.id === cur.imdb)
   for (const ep of cur.eps.filter(v => v.season === season)) {
-    const el = document.createElement('div')
-    el.className = 'ep' + (seen.has(`${cur.imdb}:${ep.season}:${ep.episode}`) ? ' seen' : '')
+    const el = document.createElement('div'), k = `${cur.imdb}:${ep.season}:${ep.episode}`
+    el.className = 'ep' + (seen.has(k) ? ' seen' : '') + (at?.s === ep.season && at?.e === ep.episode ? ' now' : '')
     el.innerHTML = `
       <img loading="lazy" alt="">
       <div class="epmeta">
@@ -1083,6 +1095,11 @@ function renderEps (season) {
       </div>`
     el.querySelector('b').textContent = `${ep.episode}. ${ep.name || ''}`
     el.querySelector('p').textContent = ep.overview || ep.description || ''
+    if (prog[k] && !seen.has(k)) { // started, not finished: how far
+      const bar = Object.assign(document.createElement('span'), { className: 'bar', title: `${Math.round(prog[k][0] / 60)} of ${Math.round(prog[k][1] / 60)} min` })
+      bar.style.setProperty('--p', `${Math.min(100, prog[k][0] / prog[k][1] * 100).toFixed(1)}%`)
+      el.querySelector('.when').after(bar)
+    }
     // many shows have no stills for later seasons (missing or 404): fall back to the show's backdrop, then a blank box
     const img = el.querySelector('img'), srcs = [ep.thumbnail, cur.background].filter(Boolean)
     const nextSrc = () => srcs.length ? (img.src = srcs.shift()) : img.replaceWith(Object.assign(document.createElement('div'), { className: 'still' }))
@@ -1165,7 +1182,9 @@ function dubLangs (c) {
   const p = c.s ? `tv/${c.tmdb}/${c.s}/${c.e}` : `movie/${c.tmdb}/1/1`
   if (!sheets.has(p)) {
     sheets.set(p, fetch(`https://vidsync.pro/api/v9/datasheet/${p}`, { signal: AbortSignal.timeout(20000) })
-      .then(r => r.ok ? r.json() : { audioTracks: [] }).then(j => (j.audioTracks || []).map(a => a.language || ''), () => null))
+      // 404 = nothing there; any other error (VidSync down: 522) is a failed lookup, not a "no"
+      .then(r => r.ok ? r.json() : r.status === 404 ? { audioTracks: [] } : null)
+      .then(j => j && (j.audioTracks || []).map(a => a.language || ''), () => null))
   }
   return sheets.get(p)
 }
@@ -1192,11 +1211,12 @@ async function germanStream (c) {
 // HLS in #video: hls.js wherever Media Source Extensions exist (Windows, Android), else the native player (iPhone)
 // shortcut: hls.js comes from the CDN, pinned, on first use; vendor it if the CDN is ever a problem
 const HLS_JS = 'https://cdn.jsdelivr.net/npm/hls.js@1.7.5/dist/hls.mjs'
-let hls = null, directRun = 0
+let hls = null, directRun = 0, directOn = false // directOn: #video plays the title (not a torrent): count its progress
 async function playDirect (url) {
   stopDirect()
   const run = directRun
-  embed.src = 'about:blank'
+  directOn = true
+  setEmbed('about:blank')
   embed.hidden = true
   video.hidden = false
   if (window.MediaSource) {
@@ -1211,6 +1231,7 @@ async function playDirect (url) {
 }
 function stopDirect () {
   directRun++
+  directOn = false
   hls?.destroy()
   hls = null
   video.pause()
@@ -1223,21 +1244,81 @@ function qs (base, params) {
 
 function play (info) {
   cur = { ...cur, ...info }
-  const i = cur.eps.findIndex(v => v.season === cur.s && v.episode === cur.e)
-  $('ptitle').textContent = cur.name + (cur.s ? `  ${epTag(cur.s, cur.e)}${cur.eps[i]?.name ? ' · ' + cur.eps[i].name : ''}` : '')
-  for (const [btn, ep] of [[$('prev'), cur.eps[i - 1]], [$('next'), cur.eps[i + 1]]]) {
-    btn.hidden = !cur.s
-    btn.disabled = !ep
-    btn.onclick = () => play({ s: ep.season, e: ep.episode })
-  }
-  const entry = { id: cur.imdb, type: cur.type, name: cur.name, poster: cur.poster, s: cur.s, e: cur.e }
-  localStorage.history = JSON.stringify([entry, ...watchHistory().filter(h => h.id !== cur.imdb)])
-  localStorage.watched = JSON.stringify([...watched().add(`${cur.imdb}:${cur.s}:${cur.e}`)])
+  showEpisode()
   show('player')
   setSource('embed')
   renderServers()
 }
 
+// the episode on screen: title, Previous / Next, and the resume point (Continue Watching). Nothing is marked
+// watched here: that waits for the player to get to 90 % (onProgress)
+const epKey = () => `${cur.imdb}:${cur.s}:${cur.e}`
+const epIndex = (s, e) => cur.eps.findIndex(v => v.season === s && v.episode === e)
+function showEpisode () {
+  const i = epIndex(cur.s, cur.e), at = cur.eps[i]
+  $('ptitle').textContent = cur.name + (cur.s ? `  ${epTag(cur.s, cur.e)}${at?.name ? ' · ' + at.name : ''}` : '')
+  for (const [btn, ep] of [[$('prev'), i > 0 && cur.eps[i - 1]], [$('next'), i >= 0 && cur.eps[i + 1]]]) {
+    btn.hidden = !cur.s
+    btn.disabled = !ep
+    btn.onclick = ep ? () => play({ s: ep.season, e: ep.episode }) : null
+  }
+  $('next').classList.toggle('primary', watched().has(epKey())) // finished: Next is the obvious step
+  const entry = { id: cur.imdb, type: cur.type, name: cur.name, poster: cur.poster, s: cur.s, e: cur.e }
+  localStorage.history = JSON.stringify([entry, ...watchHistory().filter(h => h.id !== cur.imdb)])
+}
+
+// ---------- progress: what was really watched ----------
+// VidStuck (VIDEO_PROGRESS) and Vidsrc (PLAYER_EVENT) post their playback to the app, with season + episode; the
+// own player (#video, Filmpalast) has timeupdate. At 90 % a movie or episode is watched, and Continue moves on to
+// the next episode. When the embed changes episode by itself (autoplay, its own episode list), the player follows.
+// VidSync posts nothing (2026-12-14): there a title is only marked by finishing it on another server.
+const WATCHED_AT = 0.9
+let reported = '', savedAt = 0, savedKey = '' // reported: the episode this embed page last said it plays
+function setEmbed (url) {
+  reported = ''
+  embed.src = url
+}
+function onProgress (t, d) {
+  if (!(d > 60) || !(t >= 0) || !cur) return // a short duration is an ad or a trailer
+  const k = epKey()
+  if (watched().has(k)) return
+  if (t / d < WATCHED_AT) {
+    if (k === savedKey && Date.now() - savedAt < 10000) return // embeds report every second: saved every 10 s
+    savedAt = Date.now()
+    savedKey = k
+    localStorage.progress = JSON.stringify({ ...progress(), [k]: [Math.round(t), Math.round(d)] })
+    return
+  }
+  localStorage.watched = JSON.stringify([...watched().add(k)])
+  const p = progress(); delete p[k]; localStorage.progress = JSON.stringify(p)
+  const next = cur.s && cur.eps[epIndex(cur.s, cur.e) + 1]
+  if (next) localStorage.history = JSON.stringify(watchHistory().map(h => h.id === cur.imdb ? { ...h, s: next.season, e: next.episode } : h))
+  $('next').classList.add('primary')
+  status(cur.s ? `${epTag(cur.s, cur.e)} watched` : `${cur.name} watched`)
+}
+// a frame inside the embed counts too (Vidsrc plays in a nested vidsrc.sh frame)
+const fromEmbed = w => { for (let x = w, n = 0; x && n < 4; x = x.parent === x ? null : x.parent, n++) if (x === embed.contentWindow) return true }
+addEventListener('message', ev => {
+  if (!cur || $('player').hidden || !fromEmbed(ev.source)) return
+  let m = ev.data
+  if (typeof m === 'string') { try { m = JSON.parse(m) } catch { return } }
+  const p = m?.type === 'VIDEO_PROGRESS' ? m.payload : m?.type === 'PLAYER_EVENT' ? m.data : null
+  if (!p) return
+  const info = p.player_info || p, id = String(info.imdb || info.tmdbId || '')
+  if (id && id !== cur.imdb && id !== String(cur.tmdb)) return // the last title's page, still unloading
+  const s = +info.season || 0, e = +info.episode || 0
+  if (cur.s && s && e && (s !== cur.s || e !== cur.e)) {
+    // the embed moved on by itself if it was playing ours before; otherwise it's the last episode's page, unloading
+    if (reported !== `${cur.s}:${cur.e}` || epIndex(s, e) < 0) return
+    cur = { ...cur, s, e }
+    showEpisode()
+  }
+  if (cur.s && s) reported = `${s}:${e}`
+  onProgress(+(p.currentTime ?? p.player_progress), +(p.duration ?? p.player_duration))
+})
+video.addEventListener('timeupdate', () => { if (directOn) onProgress(video.currentTime, video.duration) })
+
+let serverRun = 0 // every server pick (and every episode) counts up: a slow lookup for an older pick is dropped
 function renderServers () {
   const bar = $('servers')
   bar.innerHTML = ''
@@ -1257,20 +1338,20 @@ function renderServers () {
         b.onclick = async () => {
           for (const x of bar.querySelectorAll('button')) x.classList.toggle('on', x === b)
           if (h.group === 'sub') localStorage.host = h.name // the sub server that worked last time is tried first next time
-          const at = cur.imdb + cur.s + cur.e
+          const run = ++serverRun
           stopDirect()
-          embed.src = 'about:blank'
+          setEmbed('about:blank')
           // dub servers check for the language first: say so, and drop the answer if another server or episode was picked
           const pending = h.url(cur), asked = pending instanceof Promise
           if (asked) status(`${h.name}: looking for ${langName(pref('audio'))} audio…`)
           const url = await pending
-          if (!b.classList.contains('on') || at !== cur.imdb + cur.s + cur.e) return
+          if (run !== serverRun) return
           if (url) {
             if (asked) status('')
             if (h.direct) return playDirect(url)
             video.hidden = true
             embed.hidden = false
-            embed.src = url
+            setEmbed(url)
             return
           }
           // not in this language here: say so on the button, move on to the next dub server, else the original audio

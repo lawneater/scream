@@ -81,6 +81,33 @@ const VIDEOS = [ep(0, 1, 'Special'), ep(1, 1, 'Pilot'), ep(1, 2, 'Cat in the Bag
   assert(await page.$eval('#prev', b => b.disabled), 'no prev before S01E01')
   console.log('ok — next/prev across seasons, unaired skipped')
 
+  // progress, as the embeds post it (VidStuck's message shape); nothing was marked watched by opening episodes
+  const post = data => page.evaluate(d => dispatchEvent(new MessageEvent('message', { data: d, source: document.getElementById('embed').contentWindow })), data)
+  const vs = (season, episode, currentTime, duration = 2900) => post({ type: 'VIDEO_PROGRESS', payload: { currentTime, duration, tmdbId: '1396', media_type: 'tv', season, episode } })
+  const store = k => page.evaluate(k => JSON.parse(localStorage[k] || 'null'), k)
+  assert.deepStrictEqual(await store('watched'), [], 'opening episodes marks nothing')
+  await vs(1, 1, 600)
+  assert.deepStrictEqual(await store('progress'), { 'tt0903747:1:1': [600, 2900] })
+  await vs(1, 1, 2700) // 93 %
+  assert.deepStrictEqual(await store('watched'), ['tt0903747:1:1'])
+  assert.strictEqual(await page.textContent('#status'), 'S01E01 watched')
+  assert(await page.$eval('#next', b => b.classList.contains('primary')), 'Next stands out once it is watched')
+  assert.deepStrictEqual((await store('history'))[0].e, 2, 'Continue moves on to S01E02')
+  await vs(1, 2, 5) // the embed went on to the next episode by itself: the player follows
+  assert.match(await ptitle(), /S01E02/)
+  assert(!(await page.$eval('#prev', b => b.disabled)) && !(await page.$eval('#next', b => b.disabled)))
+  await page.click('#next')
+  await page.waitForFunction(() => document.getElementById('embed').src.endsWith('/tv/1396/2/1'))
+  await vs(1, 2, 6) // the old page, still unloading: ignored
+  assert.match(await ptitle(), /S02E01/)
+  await vs(2, 1, 1200)
+  assert.deepStrictEqual((await store('progress'))['tt0903747:2:1'], [1200, 2900])
+  await post({ type: 'VIDEO_PROGRESS', payload: { currentTime: 2800, duration: 2900, tmdbId: '999', season: 2, episode: 1 } }) // another title's page
+  assert.deepStrictEqual(await store('watched'), ['tt0903747:1:1'])
+  await page.click('#prev'); await page.click('#prev')
+  assert.match(await ptitle(), /S01E01/)
+  console.log('ok — watched at 90 % of real progress, Continue moves on, the player follows the embed, stale pages ignored')
+
   await server('VidSync') // remembered as the SUB server
   await prefs('de', 'de') // German: Filmpalast first, its direct stream in our own video element, the iframe hidden
   assert.deepStrictEqual(await page.$$eval('#servers .srow', r => r.map(x => x.textContent)), ['Original audioVidStuckVidsrcVidSync', 'DubbedFilmpalastVidSyncVidStuck'])
@@ -100,8 +127,12 @@ const VIDEOS = [ep(0, 1, 'Special'), ep(1, 1, 'Pilot'), ep(1, 2, 'Cat in the Bag
 
   await page.click('#back')
   await page.waitForSelector('#eps .ep.seen')
-  assert.strictEqual(await page.$$eval('#eps .ep.seen', e => e.length), 2, 'S01E01 + S01E02 marked watched')
+  assert.strictEqual(await page.$$eval('#eps .ep.seen', e => e.length), 1, 'only S01E01, played to 90 %')
   assert.match(await page.textContent('#title .play'), /Continue S01E01/)
+  assert(await page.$eval('#eps .ep:nth-child(1)', e => e.classList.contains('now')), 'the resume point is marked')
+  await page.click('#title .seasons button[data-season="2"]')
+  assert.strictEqual(await page.$eval('#eps .ep .bar', b => b.style.getPropertyValue('--p')), '41.4%', 'S02E01 shows how far it got')
+  await page.click('#title .seasons button[data-season="1"]')
   await page.click('#logo')
   await page.waitForSelector('#home .row .card')
   assert.strictEqual(await page.textContent('#home .row h2'), 'Continue Watching')
@@ -137,6 +168,13 @@ const VIDEOS = [ep(0, 1, 'Special'), ep(1, 1, 'Pilot'), ep(1, 2, 'Cat in the Bag
   assert.strictEqual(await src(), 'https://vidsync.pro/embed/movie/45745?aegis=bypass&dubLang=English')
   await prefs('native', 'de')
   await server('Vidsrc')
+  await src()
+  // Vidsrc's message shape: at half nothing, at 95 % the movie is watched
+  const vsrc = t => post({ type: 'PLAYER_EVENT', data: { player_info: { imdb: 'tt1727824', tmdb: null, mediaType: 'movie' }, player_status: 'playing', player_progress: t, player_duration: 888 } })
+  await vsrc(444)
+  assert(!(await store('watched')).includes('tt1727824:0:0'))
+  await vsrc(850)
+  assert((await store('watched')).includes('tt1727824:0:0'), 'movie watched at 95 %')
   console.log('ok — movie plays on every server:', await src())
 
   // close and reopen the app on the same profile: what was watched is still there, with no network sync
