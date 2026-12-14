@@ -108,6 +108,27 @@ const VIDEOS = [ep(0, 1, 'Special'), ep(1, 1, 'Pilot'), ep(1, 2, 'Cat in the Bag
   assert.match(await ptitle(), /S01E01/)
   console.log('ok — watched at 90 % of real progress, Continue moves on, the player follows the embed, stale pages ignored')
 
+  // the season's episodes beside the player, the playing one marked; the address names the episode
+  assert(!(await page.$eval('#pside', e => e.hidden)), 'episode list beside the player')
+  assert.strictEqual(await page.$eval('#peps .ep.playing b', b => b.firstChild.textContent), '1. Pilot')
+  assert.strictEqual(await page.evaluate(() => location.hash), '#watch/series/tt0903747/1/1')
+  // Auto Next: 6 s before the end a countdown; Cancel holds it for this episode
+  await vs(1, 1, 2896)
+  await page.waitForSelector('#upnext:not([hidden])')
+  assert.strictEqual(await page.textContent('#upnext b'), 'S01E02 · Cat in the Bag')
+  await page.click('#upnext .cancel')
+  await vs(1, 1, 2898)
+  assert(await page.$eval('#upnext', e => e.hidden), 'cancelled: not again for this episode')
+  await page.click('#peps .ep:nth-child(2)') // an episode from the list beside the player
+  assert.match(await ptitle(), /S01E02/)
+  await page.waitForFunction(() => document.getElementById('embed').src.endsWith('/tv/1396/1/2'))
+  await vs(1, 2, 2896) // no Cancel: the countdown runs out and the next episode plays
+  await page.waitForFunction(() => /S02E01/.test(document.getElementById('ptitle').textContent), null, { timeout: 12000 })
+  await page.waitForFunction(() => document.getElementById('embed').src.endsWith('/tv/1396/2/1'))
+  await page.click('#prev'); await page.click('#prev')
+  assert.match(await ptitle(), /S01E01/)
+  console.log('ok — episode list beside the player, address per episode, Auto Next (cancel, then counting down to the next)')
+
   await server('VidSync') // remembered as the SUB server
   await prefs('de', 'de') // German: Filmpalast first, its direct stream in our own video element, the iframe hidden
   assert.deepStrictEqual(await page.$$eval('#servers .srow', r => r.map(x => x.textContent)), ['Original audioVidStuckVidsrcVidSync', 'DubbedFilmpalastVidSyncVidStuck'])
@@ -127,7 +148,7 @@ const VIDEOS = [ep(0, 1, 'Special'), ep(1, 1, 'Pilot'), ep(1, 2, 'Cat in the Bag
 
   await page.click('#back')
   await page.waitForSelector('#eps .ep.seen')
-  assert.strictEqual(await page.$$eval('#eps .ep.seen', e => e.length), 1, 'only S01E01, played to 90 %')
+  assert.strictEqual(await page.$$eval('#eps .ep.seen', e => e.length), 2, 'S01E01 + S01E02, played to 90 %')
   assert.match(await page.textContent('#title .play'), /Continue S01E01/)
   assert(await page.$eval('#eps .ep:nth-child(1)', e => e.classList.contains('now')), 'the resume point is marked')
   await page.click('#title .seasons button[data-season="2"]')
@@ -205,6 +226,12 @@ const VIDEOS = [ep(0, 1, 'Special'), ep(1, 1, 'Pilot'), ep(1, 2, 'Cat in the Bag
   await page.waitForFunction(() => document.querySelector('#home .row h2')?.textContent === 'Popular Movies')
   assert.deepStrictEqual(JSON.parse(await page.evaluate(() => localStorage.history)), [], 'history cleared')
   console.log('ok — remove one title from history, then clear it all')
+
+  // a reload (Android restarts a crashed page the same way) comes back to the episode in the address
+  await page.evaluate(() => { location.hash = '#watch/series/tt0903747/1/2' })
+  await page.reload()
+  await page.waitForFunction(() => !document.getElementById('player').hidden && /S01E02/.test(document.getElementById('ptitle').textContent), null, { timeout: 20000 })
+  console.log('ok — a reload comes back to the episode in the address')
 
   await app.close()
   fs.rmSync(profile, { recursive: true, force: true })

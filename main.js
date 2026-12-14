@@ -34,7 +34,7 @@ ipcMain.handle('stream', async (_, magnet) => new Promise(async (resolve, reject
   })
 }))
 
-// subtitle URLs are fetched in main; the renderer has no CORS-free access to arbitrary hosts
+// subtitle URLs (and reanime's anime episode lookups) are fetched in main; the renderer has no CORS-free access to them
 ipcMain.handle('fetch-sub', (_, url) => fetch(url).then(r => {
   if (!r.ok) throw new Error(`HTTP ${r.status}`)
   return r.text()

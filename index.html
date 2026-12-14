@@ -44,6 +44,14 @@
         <select id="pref-subs"></select>
       </label>
       <label class="switch">
+        <input type="checkbox" id="pref-autonext">
+        <span>Auto Next: play the next episode when one ends</span>
+      </label>
+      <label class="switch">
+        <input type="checkbox" id="pref-skipintro">
+        <span>Skip intros and outros (anime servers)</span>
+      </label>
+      <label class="switch">
         <input type="checkbox" id="pref-hideposterless">
         <span>Hide titles without a poster</span>
       </label>
@@ -115,6 +123,11 @@
       <div class="stage">
         <iframe id="embed" allowfullscreen allow="autoplay; encrypted-media; fullscreen"></iframe>
         <video id="video" controls hidden></video>
+        <div id="upnext" class="upnext" hidden role="status">
+          <span>Up next <span class="count"></span></span>
+          <b></b>
+          <div><button class="now primary">Play now</button><button class="cancel ghost">Cancel</button></div>
+        </div>
       </div>
       <div class="deck">
         <div class="nowplaying">
@@ -156,6 +169,10 @@
           </details>
         </div>
       </div>
+      <section id="pside" class="pside" hidden aria-label="Episodes">
+        <div id="pseasons" class="seasons" role="tablist"></div>
+        <div id="peps" class="eps compact"></div>
+      </section>
     </div>
   </main>
 

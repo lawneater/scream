@@ -18,7 +18,13 @@ let cur = null // current title: { type, id, imdb, name, s, e }
 function show (v) {
   for (const x of VIEWS) $(x).hidden = x !== v
   if (v !== 'player') { setEmbed('about:blank'); stopDirect() } // stops a German stream's downloads too
+  if (v !== 'player' && v !== 'title') setAddress('')
   if (v === 'results' || v === 'title' || v === 'player') setTab('')
+}
+// the address: #watch/<type>/<imdb>/<s>/<e> or #title/<type>/<imdb>, so a reload (Android restarts the page after
+// a crash) comes back to the episode. Replaced, never pushed: Back stays the app's own (player → title → home)
+function setAddress (a) {
+  if (location.hash.slice(1) !== a) history.replaceState(null, '', a ? '#' + a : location.pathname + location.search)
 }
 // the header tabs: Home, Discover, Movies, Series
 function setTab (t) {
@@ -1014,6 +1020,9 @@ async function openTitle (type, id) {
       .filter(v => v.season > 0 && (!v.released || new Date(v.released) <= Date.now()))
       .sort((a, b) => a.season - b.season || a.episode - b.episode)
     cur = { type, imdb: id, tmdb: t.moviedb_id, name: `${t.name} (${year})`, poster: t.poster, background: t.background, eps }
+    // anime (Animation, on an app that can fetch natively): look up its AniList entries for the anime servers
+    const armP = canNative() && (t.genres || []).includes('Animation') ? armOf(id) : Promise.resolve([])
+    const me = cur
 
     const head = document.createElement('section')
     head.className = 'detail'
@@ -1036,6 +1045,7 @@ async function openTitle (type, id) {
       head.querySelector('.facts').append(Object.assign(document.createElement('span'), { textContent: text, className: cls || '' }))
     }
     $('title').replaceChildren(head)
+    setAddress(`title/${type}/${id}`)
 
     const actions = head.querySelector('.actions')
     const last = watchHistory().find(h => h.id === id)
@@ -1054,38 +1064,42 @@ async function openTitle (type, id) {
       if (start) actions.append(b)
       actions.append(thumbs(t, type))
       // season tabs: every season one tap away, the last watched one open
-      const tabs = document.createElement('div')
-      tabs.className = 'seasons'
+      const tabs = Object.assign(document.createElement('div'), { className: 'seasons' })
       tabs.setAttribute('role', 'tablist')
-      for (const n of seasons) {
-        const t = Object.assign(document.createElement('button'), { textContent: `Season ${n}` })
-        t.dataset.season = n
-        t.setAttribute('role', 'tab')
-        t.onclick = () => {
-          for (const x of tabs.children) x.classList.toggle('on', x === t)
-          renderEps(n)
-        }
-        tabs.append(t)
-      }
-      const list = document.createElement('div')
-      list.id = 'eps'
-      list.className = 'eps'
+      const list = Object.assign(document.createElement('div'), { id: 'eps', className: 'eps' })
       $('title').append(tabs, list)
-      const open = [...tabs.children].find(x => +x.dataset.season === (last?.s ?? seasons[0])) || tabs.firstChild
-      open?.onclick()
+      seasonTabs(tabs, list, last?.s ?? seasons[0])
     }
     status('')
+    me.arm = await armP // fast (ARM answers in ~0.2 s); the player needs it to offer the anime servers
+    me.anime = me.arm.length > 0
     return true
   } catch (e) { status(`Title: ${e.message}`) }
 }
 
-function renderEps (season) {
-  const list = $('eps')
+// season tabs over an episode list (title page, and beside the player), `open` showing
+function seasonTabs (tabs, list, open) {
+  tabs.replaceChildren()
+  for (const n of [...new Set(cur.eps.map(v => v.season))]) {
+    const t = Object.assign(document.createElement('button'), { textContent: `Season ${n}` })
+    t.dataset.season = n
+    t.setAttribute('role', 'tab')
+    t.onclick = () => {
+      for (const x of tabs.children) x.classList.toggle('on', x === t)
+      renderEps(n, list)
+    }
+    tabs.append(t)
+  }
+  ;([...tabs.children].find(x => +x.dataset.season === open) || tabs.firstChild)?.onclick()
+}
+
+function renderEps (season, list = $('eps')) {
   list.innerHTML = ''
   const seen = watched(), prog = progress(), at = watchHistory().find(h => h.id === cur.imdb)
   for (const ep of cur.eps.filter(v => v.season === season)) {
     const el = document.createElement('div'), k = `${cur.imdb}:${ep.season}:${ep.episode}`
-    el.className = 'ep' + (seen.has(k) ? ' seen' : '') + (at?.s === ep.season && at?.e === ep.episode ? ' now' : '')
+    const playing = list.id === 'peps' && cur.s === ep.season && cur.e === ep.episode
+    el.className = 'ep' + (seen.has(k) ? ' seen' : '') + (playing ? ' playing' : !list.closest('#player') && at?.s === ep.season && at?.e === ep.episode ? ' now' : '')
     el.innerHTML = `
       <img loading="lazy" alt="">
       <div class="epmeta">
@@ -1111,6 +1125,9 @@ function renderEps (season) {
     list.append(el)
   }
   if (!list.children.length) list.innerHTML = '<p class="empty">No episodes have aired in this season yet.</p>'
+  // beside the player on a wide screen the list scrolls by itself: bring the playing episode into it
+  const now = list.querySelector('.playing'), box = list.closest('.pside')
+  if (now && box && box.scrollHeight > box.clientHeight) box.scrollTop += now.getBoundingClientRect().top - box.getBoundingClientRect().top - box.clientHeight / 3
 }
 
 // ---------- player: embed hosts + P2P ----------
@@ -1159,6 +1176,9 @@ const langName = code => lang(code)?.[1] || code // VidSync takes the English na
 const AEGIS = '?aegis=bypass'
 
 const HOSTS = [
+  // anime only (`anime`: the title has ARM entries and the app can fetch natively): first, they're the best for it
+  { group: 'sub', name: 'Anime', anime: true, id: 'imdb', wait: 'finding the episode', url: c => animeUrl(c, 'HD-2', false) },
+  { group: 'sub', name: 'Anime 2', anime: true, id: 'imdb', wait: 'finding the episode', url: c => animeUrl(c, 'HD-1', false) },
   // VidStuck: best in the server test (5/5 titles, mostly 1080p), so it's tried first
   { group: 'sub', name: 'VidStuck', id: 'tmdb', url: c => vidstuck(c) },
   { group: 'sub', name: 'Vidsrc', id: 'imdb',
@@ -1166,6 +1186,8 @@ const HOSTS = [
   { group: 'sub', name: 'VidSync', id: 'tmdb',
     url: c => qs(vidsync(c), { ...(pref('subs') !== 'off' && { subtitle: langName(pref('subs')) }) }) },
   // dubs: the audio language comes from the Language button, so these are one server each, not one per language
+  // anime in English: the anime server's dub first
+  { group: 'dub', name: 'Anime', anime: true, lang: 'en', id: 'imdb', wait: 'finding the episode', url: c => animeUrl(c, 'HD-2', true) },
   // Filmpalast: German only, a direct stream in our own player (no hoster page, no ads); null when there's none
   { group: 'dub', name: 'Filmpalast', id: 'imdb', lang: 'de', direct: true, url: germanStream },
   // without the language they play the original audio, so they only get the title when VidSync lists that track
@@ -1190,6 +1212,85 @@ function dubLangs (c) {
 }
 // a failed lookup (null) doesn't hide the servers: better a dub that may be missing than none
 const hasDub = c => dubLangs(c).then(langs => !langs || langs.some(l => l.startsWith(pref('audio'))))
+// ---------- anime: Re:ANIME's player (flixcloud.cc) ----------
+// One player for anime: 1080p, autoplay, intro/outro skip, resume, English dub. An episode's player link only comes
+// from reanime.cz's own server (`/api/flix/<AniList id>/<episode>?mal=<MAL id>`), which sends no CORS header, so the
+// app fetches it natively: Electron's main process, Android's bridge. The iPhone app has neither: no anime servers there.
+// shortcut: reanime's private, undocumented API (read from its site 2026-12-14); when it changes or blocks us the
+// anime servers grey out ("not found") and the others still play
+// IMDb → AniList / MAL: ARM (arm.haglund.dev, CORS open), one entry per anime season with its TVDB season, which is
+// how Cinemeta numbers seasons. Split seasons (two AniList entries in one TVDB season) are walked by AniList's episode
+// counts; long runners without seasons there (One Piece) count episodes straight through, as AniList does.
+const nativeWait = new Map()
+let nativeId = 0
+window.__native = (id, body) => { const w = nativeWait.get(id); nativeWait.delete(id); body ? w?.[0](body) : w?.[1](new Error('fetch failed')) }
+const canNative = () => !!(window.scream?.fetchSub || window.ScreamAndroid)
+function nativeText (url) {
+  if (window.scream?.fetchSub) return window.scream.fetchSub(url)
+  return new Promise((resolve, reject) => { const id = ++nativeId; nativeWait.set(id, [resolve, reject]); window.ScreamAndroid.fetch(id, url) })
+}
+// the ARM entries for a title; [] for anything that isn't anime
+const armCache = new Map()
+function armOf (imdb) {
+  if (!armCache.has(imdb)) {
+    armCache.set(imdb, fetch(`https://arm.haglund.dev/api/v2/imdb?id=${imdb}`, { signal: AbortSignal.timeout(8000) })
+      .then(r => r.ok ? r.json() : []).then(a => Array.isArray(a) ? a.filter(x => x.anilist && x.myanimelist) : [])
+      .catch(() => { armCache.delete(imdb); return [] }))
+  }
+  return armCache.get(imdb)
+}
+const alEps = new Map()
+function anilistEpisodes (id) {
+  if (!alEps.has(id)) {
+    alEps.set(id, fetch('https://graphql.anilist.co', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ query: 'query($id:Int){Media(id:$id){episodes}}', variables: { id } }),
+    }).then(r => r.json()).then(j => j.data?.Media?.episodes || 0).catch(() => { alEps.delete(id); return 0 }))
+  }
+  return alEps.get(id)
+}
+// which AniList entry and episode an IMDb movie / episode is
+async function animeTarget (c) {
+  const arm = c.arm || []
+  const pick = (a, ep) => a && { al: a.anilist, mal: a.myanimelist, ep }
+  if (!c.s) return pick(arm.find(a => a.media === 'MOVIE') || (arm.length === 1 && arm[0]), 1)
+  const series = arm.filter(a => a.media !== 'MOVIE')
+  const season = series.filter(a => a['thetvdb-season'] === c.s).sort((a, b) => a.anilist - b.anilist)
+  let e = c.e
+  for (const [i, a] of season.entries()) {
+    if (i === season.length - 1) return pick(a, e)
+    const n = await anilistEpisodes(a.anilist)
+    if (!n || e <= n) return pick(a, e)
+    e -= n
+  }
+  const whole = series.filter(a => a['thetvdb-season'] == null && ['TV', 'ONA'].includes(a.media))
+  return whole.length === 1 ? pick(whole[0], c.eps.filter(v => v.season > 0).findIndex(v => v.season === c.s && v.episode === c.e) + 1) : null
+}
+const animeCache = new Map() // episode → reanime's server list
+function animeServers (c) {
+  const k = `${c.imdb}:${c.s}:${c.e}`
+  if (!animeCache.has(k)) {
+    animeCache.set(k, animeTarget(c)
+      .then(t => t && t.ep > 0 ? nativeText(`https://reanime.cz/api/flix/${t.al}/${t.ep}?mal=${t.mal}`) : null)
+      .then(x => x ? JSON.parse(x).servers || [] : [])
+      .catch(() => { animeCache.delete(k); return [] }))
+  }
+  return animeCache.get(k)
+}
+// the player link for one of reanime's servers, as its own site builds it: autoplay, intro/outro skip (Settings),
+// the saved position, `a=1` for the English dub
+async function animeUrl (c, server, dub) {
+  const s = (await animeServers(c)).find(x => x.serverName === server && x.dataType === (dub ? 'dub' : 'sub'))
+  if (!s) return null
+  const u = new URL(s.dataLink), skip = String(localStorage.pref_skipintro !== '0'), at = progress()[`${c.imdb}:${c.s}:${c.e}`]
+  u.searchParams.set('autoPlay', 'true')
+  u.searchParams.set('skI', skip)
+  u.searchParams.set('skO', skip)
+  if (at) u.searchParams.set('start_at', String(at[0]))
+  if (dub) u.searchParams.set('a', '1')
+  return String(u)
+}
+
 // VidStuck: TMDB ids; dubs by ISO code (`dubLang=de&dubType=1`)
 const vidstuck = c => `https://vidstuck.cc/embed/${c.s ? `tv/${c.tmdb}/${c.s}/${c.e}` : `movie/${c.tmdb}`}`
 
@@ -1265,21 +1366,70 @@ function showEpisode () {
   $('next').classList.toggle('primary', watched().has(epKey())) // finished: Next is the obvious step
   const entry = { id: cur.imdb, type: cur.type, name: cur.name, poster: cur.poster, s: cur.s, e: cur.e }
   localStorage.history = JSON.stringify([entry, ...watchHistory().filter(h => h.id !== cur.imdb)])
+  cancelUpNext()
+  setAddress(`watch/${cur.type}/${cur.imdb}/${cur.s}/${cur.e}`)
+  // the season's episodes beside the player (series)
+  $('pside').hidden = !cur.s
+  $('player').classList.toggle('withside', !!cur.s)
+  if (cur.s) seasonTabs($('pseasons'), $('peps'), cur.s)
 }
+
+// ---------- Auto Next ----------
+// At the end of an episode (6 s left as the player reports it, or our own player's ended) a countdown over the
+// player, then the next episode. Once per episode and load: Cancel holds until another server or episode is picked.
+// Settings can turn it off.
+let upTimer = null, upFor = ''
+function upNext () {
+  const i = epIndex(cur.s, cur.e), next = cur.s && i >= 0 && cur.eps[i + 1]
+  if (!next || localStorage.pref_autonext === '0' || upFor === epKey() || $('player').hidden) return
+  upFor = epKey()
+  const box = $('upnext'), go = () => { cancelUpNext(); play({ s: next.season, e: next.episode }) }
+  box.querySelector('b').textContent = `${epTag(next.season, next.episode)}${next.name ? ' · ' + next.name : ''}`
+  box.querySelector('.now').onclick = go
+  box.hidden = false
+  let n = 8
+  const tick = () => {
+    if (n <= 0) return go()
+    box.querySelector('.count').textContent = `in ${n--} s`
+    upTimer = setTimeout(tick, 1000)
+  }
+  tick()
+}
+function cancelUpNext () {
+  clearTimeout(upTimer)
+  upTimer = null
+  $('upnext').hidden = true
+}
+$('upnext').querySelector('.cancel').onclick = cancelUpNext
+video.addEventListener('ended', () => { if (directOn) upNext() })
 
 // ---------- progress: what was really watched ----------
 // VidStuck (VIDEO_PROGRESS) and Vidsrc (PLAYER_EVENT) post their playback to the app, with season + episode; the
 // own player (#video, Filmpalast) has timeupdate. At 90 % a movie or episode is watched, and Continue moves on to
 // the next episode. When the embed changes episode by itself (autoplay, its own episode list), the player follows.
-// VidSync posts nothing (2026-12-14): there a title is only marked by finishing it on another server.
+// flixcloud (anime) answers { currentTime, duration } when asked (setEmbed). VidSync posts nothing (2026-12-14): there a title is only marked
+// by finishing it on another server.
 const WATCHED_AT = 0.9
-let reported = '', savedAt = 0, savedKey = '' // reported: the episode this embed page last said it plays
+let reported = '', savedAt = 0, savedKey = '', loadedAt = 0 // reported: the episode this embed page last said it plays
 function setEmbed (url) {
   reported = ''
+  loadedAt = Date.now()
+  upFor = ''
+  cancelUpNext()
   embed.src = url
+  // flixcloud (anime) reports its time and status only when asked, as reanime's own page asks: every 3 s
+  clearInterval(flixPoll)
+  if (url.startsWith('https://flixcloud.cc/')) {
+    flixPoll = setInterval(() => {
+      embed.contentWindow?.postMessage({ command: 'getTime' }, 'https://flixcloud.cc')
+      embed.contentWindow?.postMessage({ command: 'getStatus' }, 'https://flixcloud.cc')
+    }, 3000)
+  }
 }
+let flixPoll = null
 function onProgress (t, d) {
   if (!(d > 60) || !(t >= 0) || !cur) return // a short duration is an ad or a trailer
+  if (d - t <= 6) upNext()
   const k = epKey()
   if (watched().has(k)) return
   if (t / d < WATCHED_AT) {
@@ -1291,6 +1441,7 @@ function onProgress (t, d) {
   }
   localStorage.watched = JSON.stringify([...watched().add(k)])
   const p = progress(); delete p[k]; localStorage.progress = JSON.stringify(p)
+  if (cur.s) renderEps(+($('pseasons').querySelector('.on')?.dataset.season ?? cur.s), $('peps')) // its ✓
   const next = cur.s && cur.eps[epIndex(cur.s, cur.e) + 1]
   if (next) localStorage.history = JSON.stringify(watchHistory().map(h => h.id === cur.imdb ? { ...h, s: next.season, e: next.episode } : h))
   $('next').classList.add('primary')
@@ -1302,7 +1453,12 @@ addEventListener('message', ev => {
   if (!cur || $('player').hidden || !fromEmbed(ev.source)) return
   let m = ev.data
   if (typeof m === 'string') { try { m = JSON.parse(m) } catch { return } }
-  const p = m?.type === 'VIDEO_PROGRESS' ? m.payload : m?.type === 'PLAYER_EVENT' ? m.data : null
+  // flixcloud (the anime servers) posts a bare { currentTime, duration }: no title or episode in it, so in the first
+  // seconds after a load it may still be the last page's
+  const bare = m && !m.type && typeof m.currentTime === 'number' && typeof m.duration === 'number'
+  if (bare && Date.now() - loadedAt < 3000) return
+  if (/ended|complete/i.test(m?.playerStatus || m?.data?.player_status || '')) upNext()
+  const p = bare ? m : m?.type === 'VIDEO_PROGRESS' ? m.payload : m?.type === 'PLAYER_EVENT' ? m.data : null
   if (!p) return
   const info = p.player_info || p, id = String(info.imdb || info.tmdbId || '')
   if (id && id !== cur.imdb && id !== String(cur.tmdb)) return // the last title's page, still unloading
@@ -1330,7 +1486,7 @@ function renderServers () {
     const row = document.createElement('div')
     row.className = 'srow'
     row.innerHTML = `<span class="glabel">${group === 'sub' ? 'Original audio' : 'Dubbed'}</span>`
-    for (const h of HOSTS.filter(h => h.group === group && (!h.lang || h.lang === pref('audio')))) {
+    for (const h of HOSTS.filter(h => h.group === group && (!h.lang || h.lang === pref('audio')) && (!h.anime || cur.anime))) {
       const b = document.createElement('button')
       b.textContent = h.name
       if (!cur[h.id]) { b.disabled = true; b.title = `this title has no ${h.id === 'tmdb' ? 'TMDB' : 'IMDb'} id` }
@@ -1341,9 +1497,10 @@ function renderServers () {
           const run = ++serverRun
           stopDirect()
           setEmbed('about:blank')
-          // dub servers check for the language first: say so, and drop the answer if another server or episode was picked
+          // dub servers check for the language first, anime ones look the episode up: say so, and drop the answer if
+          // another server or episode was picked
           const pending = h.url(cur), asked = pending instanceof Promise
-          if (asked) status(`${h.name}: looking for ${langName(pref('audio'))} audio…`)
+          if (asked) status(`${h.name}: ${h.wait || `looking for ${langName(pref('audio'))} audio`}…`)
           const url = await pending
           if (run !== serverRun) return
           if (url) {
@@ -1354,11 +1511,13 @@ function renderServers () {
             setEmbed(url)
             return
           }
-          // not in this language here: say so on the button, move on to the next dub server, else the original audio
+          // not here (in this language): say so on the button, move on to the next server in the row; for a dub, else
+          // the original audio
           b.disabled = true
-          b.title = `no ${langName(pref('audio'))} audio for this title`
+          b.title = h.anime ? 'this episode isn\'t on the anime server' : `no ${langName(pref('audio'))} audio for this title`
           const next = usable.find(([x, xb]) => x.group === h.group && !xb.disabled)
           if (next) return next[1].onclick()
+          if (h.group === 'sub') return status(`${h.name}: this episode wasn't found`)
           const orig = usable.find(([x]) => x.name === localStorage.host && x.group === 'sub') || usable.find(([x]) => x.group === 'sub')
           orig?.[1].onclick()
           status(`No ${langName(pref('audio'))} dub found for this title: playing the original audio`)
@@ -1369,9 +1528,9 @@ function renderServers () {
     }
     bar.append(row)
   }
-  // a dub language is chosen → the dub servers first; native (or nothing for this title) → the remembered
-  // sub server, then any sub server
-  const pick = (dubWanted && usable.find(([h]) => h.group === 'dub')) ||
+  // a dub language is chosen → the dub servers first; anime → the anime server; else (or nothing for this title) the
+  // remembered sub server, then any sub server
+  const pick = (dubWanted && usable.find(([h]) => h.group === 'dub')) || (cur.anime && usable.find(([h]) => h.anime)) ||
     usable.find(([h]) => h.name === localStorage.host) || usable.find(([h]) => h.group === 'sub') || usable[0]
   if (pick) pick[1].onclick()
   else status(`${cur.name}: no server can play this (no IMDb/TMDB id)`)
@@ -1405,6 +1564,11 @@ $('resetrecs').onclick = () => {
   if (!confirm('Forget your likes, "not for me"s and hidden suggestions? Your watch history stays.')) return
   localStorage.removeItem('feedback'); localStorage.removeItem('hiddenrecs')
   status('Recommendations reset')
+}
+// on unless turned off
+for (const k of ['autonext', 'skipintro']) {
+  $('pref-' + k).checked = localStorage['pref_' + k] !== '0'
+  $('pref-' + k).onchange = e => { localStorage['pref_' + k] = e.target.checked ? '1' : '0' }
 }
 $('pref-hideposterless').checked = hidePosterless()
 $('pref-hideposterless').onchange = e => {
@@ -1550,4 +1714,10 @@ async function loadAudioUrls (urls) {
 }
 $('audiomirrorload').onclick = () => loadAudioUrls($('mirrors').value.split('\n'))
 
-loadHome()
+// start where the address points (a reload, or Android bringing the page back after a crash), else home
+{
+  const [view, type, id, se, ep] = location.hash.slice(1).split('/')
+  if (view === 'watch' && id) openTitle(type, id).then(ok => ok ? play({ s: +se || 0, e: +ep || 0 }) : loadHome())
+  else if (view === 'title' && id) openTitle(type, id).then(ok => ok || loadHome())
+  else loadHome()
+}

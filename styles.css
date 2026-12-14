@@ -52,6 +52,7 @@ button:disabled { opacity: .4; cursor: default; }
 }
 .primary:hover:not(:disabled), .play:hover { background: #ffc66e; border-color: #ffc66e; }
 .ghost { background: transparent; }
+.ghost.primary { background: var(--amber); } /* a ghost button lit up (Next once an episode is watched) */
 input, select, textarea {
   background: var(--panel);
   border: 1px solid var(--line);
@@ -391,6 +392,33 @@ dialog::backdrop { background: rgba(10, 8, 18, .7); }
 #back { padding: 8px; border-radius: 999px; }
 .epnav { display: flex; gap: 8px; }
 
+/* Up next: over the player at the end of an episode, counting down */
+.upnext {
+  position: absolute; right: 16px; bottom: 64px; z-index: 2;
+  display: flex; flex-direction: column; gap: 4px;
+  max-width: min(360px, calc(100% - 32px)); padding: 14px 16px;
+  border: 1px solid var(--line); border-radius: 12px;
+  background: rgb(21 18 31 / .94); box-shadow: 0 8px 30px #0009;
+}
+.upnext > span { color: var(--muted); font-size: 13px; }
+.upnext b { font: 700 16px/1.25 var(--display); }
+.upnext div { display: flex; gap: 8px; margin-top: 6px; }
+
+/* the episodes beside the player (series): under it on narrow screens, a column on the right on wide ones */
+.pside { margin: 20px 0 0; }
+.pside .seasons { padding: 0 0 8px; }
+.eps.compact { padding: 0; max-width: none; }
+.eps.compact .ep { grid-template-columns: 128px 1fr; gap: 12px; padding: 8px; margin: 0; }
+.eps.compact .ep p { display: none; }
+.eps.compact .ep b { font-size: 14px; }
+.ep.playing { background: var(--raised); }
+.ep.playing b::before { content: "▶ "; color: var(--amber); }
+@media (min-width: 1100px) {
+  #player.withside { display: grid; grid-template-columns: minmax(0, 1fr) 340px; column-gap: 20px; align-items: start; }
+  #player.withside .stage, #player.withside .deck { grid-column: 1; }
+  .pside { grid-column: 2; grid-row: 1 / span 2; margin: 0; max-height: calc(100dvh - 110px); overflow-y: auto; position: sticky; top: 76px; }
+}
+
 /* sources: one row per kind, the row's name says what it gives you */
 #servers { display: flex; flex-direction: column; gap: 8px; }
 .srow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
@@ -482,4 +510,6 @@ dialog::backdrop { background: rgba(10, 8, 18, .7); }
   .epnav { flex-basis: 100%; }
   .epnav button { flex: 1; }
   .glabel { width: 100%; }
+  .pside { padding: 0 var(--gutter); }
+  .upnext { right: 8px; bottom: 8px; padding: 10px 12px; }
 }
