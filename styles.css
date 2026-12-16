@@ -268,6 +268,9 @@ dialog::backdrop { background: rgba(10, 8, 18, .7); }
 
 /* Discover */
 #discover { padding-bottom: 32px; }
+#mymedia { padding: 16px 0 32px; }
+#mymedia > h1, #mymedia > p { margin: 0; padding: 0 var(--gutter); }
+#mymedia > h1 { font-size: 28px; }
 .hero.carousel { transition: background-image .6s; }
 .hero.carousel.in > div:first-child { animation: heroin .5s ease-out; }
 @keyframes heroin { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }

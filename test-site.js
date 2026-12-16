@@ -222,6 +222,32 @@ const VIDEOS = [ep(0, 1, 'Special'), ep(1, 1, 'Pilot'), ep(1, 2, 'Cat in the Bag
   assert.strictEqual(await page.textContent('#title .play'), '▶ Watch again')
   console.log('ok — after a restart: Watched Movies + Recommended rows, ✓ badges, "Watch again"')
 
+  // My media: everything played, in progress (with the saved spot) and finished
+  await page.evaluate(() => {
+    const h = JSON.parse(localStorage.history), bb = h.find(x => x.id === 'tt0903747')
+    Object.assign(bb, { s: 1, e: 2 })
+    localStorage.history = JSON.stringify(h)
+    localStorage.progress = JSON.stringify({ 'tt0903747:1:2': [754, 2900] })
+    localStorage.host = 'Vidrift' // one embed per episode: quick frame swaps trip Playwright's frame tracking
+  })
+  await page.click('#tabs [data-tab="mymedia"]')
+  assert.deepStrictEqual(await page.$$eval('#mymedia .row h2', h => h.map(x => x.firstChild.textContent)), ['In progress', 'Finished'])
+  assert.deepStrictEqual(await page.$$eval('#mymedia .cap', c => c.map(x => x.textContent)), ['Breaking BadS01E02 · 12:34', 'Sintel✓ Watched'])
+  // its Continue goes straight to the saved spot on Vidrift, once the player has loaded
+  await page.evaluate(() => { window.__got = []; window.toVidrift = t => __got.push(t) })
+  await page.click('#mymedia .card[data-id="tt0903747"]')
+  await page.waitForFunction(() => __got[0] === 754 && document.getElementById('resume').hidden)
+  // the episode opened any other way: "Continue from 12:34" under the player, on a tap
+  await page.evaluate(() => { __got.length = 0; play({ s: 1, e: 2 }) })
+  assert.strictEqual(await page.textContent('#resume:not([hidden])'), '↻ Continue from 12:34')
+  await page.evaluate(() => dispatchEvent(new MessageEvent('message', { data: { type: 'vidrift:progress', currentTime: 20, duration: 2900 }, source: document.getElementById('embed').contentWindow })))
+  assert.deepStrictEqual(JSON.parse(await page.evaluate(() => localStorage.progress))['tt0903747:1:2'], [754, 2900], 'starting over keeps the saved spot while it is offered')
+  await page.click('#resume')
+  assert.deepStrictEqual(await page.evaluate(() => __got), [754])
+  assert(await page.$eval('#resume', b => b.hidden))
+  await page.click('#logo')
+  console.log('ok — My media (in progress with the saved spot, finished), Continue resumes Vidrift, "Continue from" on a tap')
+
   await page.click('#logo')
   await page.waitForSelector('#home .row .card .remove')
   await page.hover('#home .row:nth-child(2) .card')

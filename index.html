@@ -19,7 +19,7 @@
   <header class="top">
     <button id="logo" class="wordmark" title="Home">scream</button>
     <nav id="tabs" class="tabs" aria-label="Sections">
-      <button data-tab="home" class="on" aria-current="page">Home</button><button data-tab="discover">Discover</button><button data-tab="movie">Movies</button><button data-tab="series">Series</button><button data-tab="netflix">Netflix</button>
+      <button data-tab="home" class="on" aria-current="page">Home</button><button data-tab="mymedia">My media</button><button data-tab="discover">Discover</button><button data-tab="movie">Movies</button><button data-tab="series">Series</button><button data-tab="netflix">Netflix</button>
     </nav>
     <form id="searchform" class="search" role="search">
       <input id="q" type="search" placeholder="Search movies and series" autocomplete="off" enterkeyhint="search"
@@ -69,6 +69,7 @@
 
   <main>
     <div id="home"></div>
+    <div id="mymedia" hidden></div>
     <div id="discover" hidden></div>
     <div id="browse" hidden>
       <div class="bhead"><h1 id="btitle">Movies</h1><span id="bcount" class="muted"></span></div>
@@ -138,6 +139,7 @@
           <div class="epnav">
             <button id="prev" class="ghost" title="Previous episode" hidden>Previous</button>
             <button id="next" class="ghost" title="Next episode" hidden>Next episode</button>
+            <button id="resume" class="ghost primary" title="Jump to where you stopped" hidden></button>
           </div>
         </div>
         <div id="servers"></div>

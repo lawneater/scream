@@ -12,7 +12,7 @@ const status = m => {
 const sayName = () => window.__name || ''
 
 // ---------- views ----------
-const VIEWS = ['home', 'discover', 'browse', 'netflix', 'results', 'title', 'player']
+const VIEWS = ['home', 'mymedia', 'discover', 'browse', 'netflix', 'results', 'title', 'player']
 let cur = null // current title: { type, id, imdb, name, s, e }
 
 function show (v) {
@@ -57,6 +57,9 @@ const stored = (k, d) => { try { return JSON.parse(localStorage[k]) } catch { re
 const watchHistory = () => stored('history', [])
 const watched = () => new Set(stored('watched', []))
 const progress = () => stored('progress', {})
+const clock = t => [Math.floor(t / 3600), Math.floor(t / 60) % 60, Math.floor(t) % 60].map((x, i) => i ? String(x).padStart(2, '0') : x).join(':').replace(/^0:0?/, '')
+// the saved spot of a title's episode (a movie is s = e = 0), in seconds, or 0
+const savedAt = (id, s = 0, e = 0) => progress()[`${id}:${s}:${e}`]?.[0] || 0
 // forget one title (its resume point, every ✓ and progress on it), or everything when no id is given
 function forget (id) {
   localStorage.history = JSON.stringify(id ? watchHistory().filter(h => h.id !== id) : [])
@@ -145,8 +148,8 @@ async function hero (m, resuming) {
   el.querySelector('h1').textContent = t.name
   el.querySelector('.blurb').textContent = t.description || ''
   const go = Object.assign(document.createElement('button'), { className: 'play' })
-  go.textContent = resuming && m.s ? `▶ Continue ${epTag(m.s, m.e)}` : '▶ Play'
-  go.onclick = () => openTitle(m.type, m.id).then(ok => ok && play(m.s ? { s: m.s, e: m.e } : { s: 0, e: 0 }))
+  go.textContent = resuming ? continueLabel(m) : '▶ Play'
+  go.onclick = () => openTitle(m.type, m.id).then(ok => ok && play({ s: m.s || 0, e: m.e || 0, resume: resuming }))
   const more = Object.assign(document.createElement('button'), { textContent: 'Details' })
   more.onclick = () => openTitle(m.type, m.id)
   el.querySelector('.actions').append(go, more)
@@ -173,7 +176,9 @@ function card (m, history = false, opts = {}) {
   cap.className = 'cap'
   cap.textContent = (m.name || '').replace(/ \(\d{4}\)$/, '') // history entries carry the year in the name
   const yr = document.createElement('span')
-  yr.textContent = m.s ? epTag(m.s, m.e) : (m.releaseInfo || '').slice(0, 4)
+  const at = history && savedAt(m.id, m.s, m.e)
+  yr.textContent = history && m.type === 'movie' && watched().has(`${m.id}:0:0`) ? '✓ Watched'
+    : [m.s ? epTag(m.s, m.e) : history ? '' : (m.releaseInfo || '').slice(0, 4), at && clock(at)].filter(Boolean).join(' · ')
   cap.append(yr)
   if (m.why) cap.append(Object.assign(document.createElement('small'), { className: 'why', textContent: m.why }))
   el.append(img, cap)
@@ -212,12 +217,33 @@ function card (m, history = false, opts = {}) {
   el.tabIndex = 0
   el.onkeydown = e => { if (e.key === 'Enter') el.onclick() }
   el.onclick = () => m.s
-    ? openTitle(m.type, m.id).then(ok => ok && play({ s: m.s, e: m.e })) // continue watching: straight back in
+    ? openTitle(m.type, m.id).then(ok => ok && play({ s: m.s, e: m.e, resume: true })) // continue watching: straight back in
     : openTitle(m.type, m.id)
   return el
 }
 
 const epTag = (s, e) => `S${String(s).padStart(2, '0')}E${String(e).padStart(2, '0')}`
+// "▶ Continue S01E03 · 12:34" / "▶ Continue at 1:02:10" from a history entry
+function continueLabel (h) {
+  const at = savedAt(h.id, h.s, h.e)
+  return h.s ? `▶ Continue ${epTag(h.s, h.e)}${at ? ' · ' + clock(at) : ''}` : at ? `▶ Continue at ${clock(at)}` : '▶ Play'
+}
+
+// ---------- My media: everything played on this device, from the watch history ----------
+function openMyMedia () {
+  show('mymedia')
+  setTab('mymedia')
+  const hist = watchHistory(), done = h => h.type === 'movie' && watched().has(`${h.id}:0:0`)
+  const root = $('mymedia')
+  root.replaceChildren(Object.assign(document.createElement('h1'), { textContent: 'My media' }))
+  for (const [title, items] of [['In progress', hist.filter(h => !done(h))], ['Finished', hist.filter(done)]]) {
+    if (!items.length) continue
+    const sec = row(title, items, true)
+    sec.querySelector('.cards').classList.add('wrap')
+    root.append(sec)
+  }
+  if (!hist.length) root.append(Object.assign(document.createElement('p'), { className: 'muted', textContent: 'Nothing yet: what you play shows up here.' }))
+}
 
 // ---------- search ----------
 // Cinemeta's search ignores genre= and its results carry neither genres nor a language, so the filters run here on the
@@ -1007,7 +1033,7 @@ $('n-clear').onclick = () => { $('n-q').value = ''; Object.assign(nst, { type: '
 
 // header tabs
 for (const b of document.querySelectorAll('#tabs button')) {
-  b.onclick = () => ({ home: loadHome, discover: openDiscover, movie: () => openBrowse('movie'), series: () => openBrowse('series'), netflix: openNetflix })[b.dataset.tab]()
+  b.onclick = () => ({ home: loadHome, mymedia: openMyMedia, discover: openDiscover, movie: () => openBrowse('movie'), series: () => openBrowse('series'), netflix: openNetflix })[b.dataset.tab]()
 }
 
 // ---------- title page ----------
@@ -1054,15 +1080,15 @@ async function openTitle (type, id) {
     if (type === 'movie') {
       const b = document.createElement('button')
       b.className = 'play'
-      b.textContent = watched().has(`${id}:0:0`) ? '▶ Watch again' : '▶ Play'
-      b.onclick = () => play({ s: 0, e: 0 })
+      b.textContent = watched().has(`${id}:0:0`) ? '▶ Watch again' : continueLabel({ id })
+      b.onclick = () => play({ s: 0, e: 0, resume: true })
       actions.append(b, thumbs(t, type))
     } else {
       const b = document.createElement('button')
       b.className = 'play'
       const start = last || eps[0]
-      b.textContent = last ? `▶ Continue ${epTag(last.s, last.e)}` : '▶ Play from the start'
-      b.onclick = () => play(last ? { s: last.s, e: last.e } : { s: start.season, e: start.episode })
+      b.textContent = last ? continueLabel(last) : '▶ Play from the start'
+      b.onclick = () => play(last ? { s: last.s, e: last.e, resume: true } : { s: start.season, e: start.episode })
       if (start) actions.append(b)
       actions.append(thumbs(t, type))
       // season tabs: every season one tap away, the last watched one open
@@ -1306,11 +1332,17 @@ const vidrift = c => `https://embed.vidrift.net/embed2/play?k=${c.s ? `${c.tmdb}
   autonext: 0, autoskip: localStorage.pref_skipintro !== '0' ? 1 : 0, hide: 'episodes',
   ...(pref('subs') !== 'off' && { sub: pref('subs') }),
 })
-// once Vidrift has loaded: the saved position
-embed.addEventListener('load', () => {
-  const at = cur && progress()[epKey()]
-  if (at && embed.src.startsWith('https://embed.vidrift.net/')) embed.contentWindow?.postMessage({ type: 'vidrift:resume', currentTime: at[0] }, 'https://embed.vidrift.net')
-})
+// the saved spot on Vidrift: a Continue button (title page, home, My media) goes straight there once it has loaded;
+// otherwise "Continue from 12:34" under the player does it on a tap
+let resumeAt = 0 // the saved spot of the episode on screen, while it's still on offer
+function toVidrift (t) { embed.contentWindow?.postMessage({ type: 'vidrift:resume', currentTime: t }, 'https://embed.vidrift.net') }
+function offerResume () {
+  resumeAt = embed.src.startsWith('https://embed.vidrift.net/') && cur ? savedAt(cur.imdb, cur.s, cur.e) : 0
+  $('resume').hidden = !resumeAt
+  $('resume').textContent = `↻ Continue from ${clock(resumeAt)}`
+}
+$('resume').onclick = () => { toVidrift(resumeAt); resumeAt = 0; $('resume').hidden = true }
+embed.addEventListener('load', () => { if (resumeAt && cur.resume) $('resume').onclick() })
 
 // VidStuck: TMDB ids; dubs by ISO code (`dubLang=de&dubType=1`)
 const vidstuck = c => `https://vidstuck.cc/embed/${c.s ? `tv/${c.tmdb}/${c.s}/${c.e}` : `movie/${c.tmdb}`}`
@@ -1365,7 +1397,7 @@ function qs (base, params) {
 }
 
 function play (info) {
-  cur = { ...cur, ...info }
+  cur = { ...cur, resume: false, ...info }
   showEpisode()
   show('player')
   setSource('embed')
@@ -1431,13 +1463,14 @@ video.addEventListener('ended', () => { if (directOn) upNext() })
 // flixcloud (anime) answers { currentTime, duration } when asked (setEmbed). VidSync posts nothing (2026-12-14): there a title is only marked
 // by finishing it on another server.
 const WATCHED_AT = 0.9
-let reported = '', savedAt = 0, savedKey = '', loadedAt = 0 // reported: the episode this embed page last said it plays
+let reported = '', savedTime = 0, savedKey = '', loadedAt = 0 // reported: the episode this embed page last said it plays
 function setEmbed (url) {
   reported = ''
   loadedAt = Date.now()
   upFor = ''
   cancelUpNext()
   embed.src = url
+  offerResume()
   // flixcloud (anime) reports its time and status only when asked, as reanime's own page asks: every 3 s
   clearInterval(flixPoll)
   if (url.startsWith('https://flixcloud.cc/')) {
@@ -1454,8 +1487,9 @@ function onProgress (t, d) {
   const k = epKey()
   if (watched().has(k)) return
   if (t / d < WATCHED_AT) {
-    if (k === savedKey && Date.now() - savedAt < 10000) return // embeds report every second: saved every 10 s
-    savedAt = Date.now()
+    if (k === savedKey && Date.now() - savedTime < 10000) return // embeds report every second: saved every 10 s
+    if (resumeAt > t) return // started over with "Continue from" still on offer: the saved spot stays
+    savedTime = Date.now()
     savedKey = k
     localStorage.progress = JSON.stringify({ ...progress(), [k]: [Math.round(t), Math.round(d)] })
     return
@@ -1749,7 +1783,8 @@ $('audiomirrorload').onclick = () => loadAudioUrls($('mirrors').value.split('\n'
 // start where the address points (a reload, or Android bringing the page back after a crash), else home
 {
   const [view, type, id, se, ep] = location.hash.slice(1).split('/')
-  if (view === 'watch' && id) openTitle(type, id).then(ok => ok ? play({ s: +se || 0, e: +ep || 0 }) : loadHome())
+  if (view === 'watch' && id) openTitle(type, id).then(ok => ok ? play({ s: +se || 0, e: +ep || 0, resume: true }) : loadHome())
+  else if (view === 'mymedia') openMyMedia()
   else if (view === 'title' && id) openTitle(type, id).then(ok => ok || loadHome())
   else loadHome()
 }
