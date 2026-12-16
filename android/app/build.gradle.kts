@@ -32,4 +32,8 @@ android {
 
 dependencies {
     implementation("androidx.webkit:webkit:1.12.1")
+    // torrent streaming (TorrentStream.java): libtorrent, with its native library for 64- and 32-bit ARM phones
+    implementation("org.libtorrent4j:libtorrent4j:2.1.0-39")
+    implementation("org.libtorrent4j:libtorrent4j-android-arm64:2.1.0-39")
+    implementation("org.libtorrent4j:libtorrent4j-android-arm:2.1.0-39")
 }

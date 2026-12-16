@@ -4,35 +4,40 @@ const path = require('path')
 // exposes video.audioTracks so dual-audio files can switch language (off by default in Chromium)
 app.commandLine.appendSwitch('enable-blink-features', 'AudioVideoTracks')
 
-let win, client, server, torrent, WebTorrent
+let win, client, server, listening, torrent, WebTorrent
 
 // bare magnets (no trackers) starve on DHT alone; append public trackers like any client does
 const TRACKERS = ['udp://tracker.opentrackr.org:1337/announce', 'udp://open.stealth.si:80/announce', 'udp://explodie.org:6969/announce']
 
-ipcMain.handle('stream', async (_, magnet) => new Promise(async (resolve, reject) => {
+// file `idx` of the magnet (-1 or missing: the first video); the last torrent stops and its files are deleted
+ipcMain.handle('stream', async (_, magnet, idx = -1) => new Promise(async (resolve, reject) => {
   // webtorrent ships as ESM with top-level await, so it must be imported dynamically
   WebTorrent ??= (await import('webtorrent')).default
   client ??= new WebTorrent()
-  torrent?.destroy()
+  torrent?.destroy({ destroyStore: true })
   if (!magnet.includes('tr=')) magnet += TRACKERS.map(t => `&tr=${encodeURIComponent(t)}`).join('')
-  torrent = client.add(magnet)
-  torrent.on('error', reject)
-  torrent.on('ready', () => {
-    const file = torrent.files.find(f => /\.(mp4|webm|mkv|m4v|mov|avi)$/i.test(f.name)) || torrent.files[0]
+  const t = torrent = client.add(magnet)
+  t.on('error', reject)
+  t.on('ready', async () => {
+    const file = t.files[idx] || t.files.find(f => /\.(mp4|webm|mkv|m4v|mov|avi)$/i.test(f.name)) || t.files[0]
+    for (const f of t.files) if (f !== file) f.deselect() // only the episode, not the whole season pack
     // localhost HTTP bridge so <video> can read the file; the content itself comes from the P2P swarm.
     // in webtorrent 2.8+ the server lives on the client and routes by file path, not index: /webtorrent/{infoHash}/{path}
+    // started once, for every torrent after it too (a second listen() throws)
     server ??= client.createServer()
-    server.listen(0, '127.0.0.1', () => {
-      const { port } = server.address()
-      resolve({ url: `http://127.0.0.1:${port}/webtorrent/${torrent.infoHash}/${encodeURI(file.path.replace(/\\/g, '/'))}`, name: file.name })
-    })
+    listening ??= new Promise(ok => server.listen(0, '127.0.0.1', ok))
+    await listening
+    if (t !== torrent) return // the next one was asked for meanwhile
+    resolve({ url: `http://127.0.0.1:${server.address().port}/webtorrent/${t.infoHash}/${encodeURI(file.path.replace(/\\/g, '/'))}`, name: file.name })
     const iv = setInterval(() => {
       if (!win || win.isDestroyed()) return clearInterval(iv)
-      win.webContents.send('stats', { progress: torrent.progress, down: torrent.downloadSpeed, peers: torrent.numPeers })
+      win.webContents.send('stats', { progress: file.progress, down: t.downloadSpeed, peers: t.numPeers })
     }, 500)
-    torrent.once('close', () => clearInterval(iv))
+    t.once('close', () => clearInterval(iv))
   })
 }))
+
+ipcMain.handle('stop-torrent', () => { torrent?.destroy({ destroyStore: true }); torrent = null })
 
 // subtitle URLs (and reanime's anime episode lookups) are fetched in main; the renderer has no CORS-free access to them
 ipcMain.handle('fetch-sub', (_, url) => fetch(url).then(r => {

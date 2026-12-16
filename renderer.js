@@ -17,7 +17,7 @@ let cur = null // current title: { type, id, imdb, name, s, e }
 
 function show (v) {
   for (const x of VIEWS) $(x).hidden = x !== v
-  if (v !== 'player') { setEmbed('about:blank'); stopDirect() } // stops a German stream's downloads too
+  if (v !== 'player') { setEmbed('about:blank'); stopDirect(); stopTorrent() } // stops a German stream's downloads too
   if (v !== 'player' && v !== 'title') setAddress('')
   if (v === 'results' || v === 'title' || v === 'player') setTab('')
 }
@@ -1336,12 +1336,16 @@ const vidrift = c => `https://embed.vidrift.net/embed2/play?k=${c.s ? `${c.tmdb}
 // otherwise "Continue from 12:34" under the player does it on a tap
 let resumeAt = 0 // the saved spot of the episode on screen, while it's still on offer
 function toVidrift (t) { embed.contentWindow?.postMessage({ type: 'vidrift:resume', currentTime: t }, 'https://embed.vidrift.net') }
-function offerResume () {
-  resumeAt = embed.src.startsWith('https://embed.vidrift.net/') && cur ? savedAt(cur.imdb, cur.s, cur.e) : 0
+function offerResume (torrent = false) {
+  resumeAt = cur && (torrent || embed.src.startsWith('https://embed.vidrift.net/')) ? savedAt(cur.imdb, cur.s, cur.e) : 0
   $('resume').hidden = !resumeAt
   $('resume').textContent = `↻ Continue from ${clock(resumeAt)}`
 }
-$('resume').onclick = () => { toVidrift(resumeAt); resumeAt = 0; $('resume').hidden = true }
+$('resume').onclick = () => {
+  if (!video.hidden) video.currentTime = resumeAt; else toVidrift(resumeAt)
+  resumeAt = 0
+  $('resume').hidden = true
+}
 embed.addEventListener('load', () => { if (resumeAt && cur.resume) $('resume').onclick() })
 
 // VidStuck: TMDB ids; dubs by ISO code (`dubLang=de&dubType=1`)
@@ -1365,7 +1369,7 @@ async function germanStream (c) {
 // HLS in #video: hls.js wherever Media Source Extensions exist (Windows, Android), else the native player (iPhone)
 // shortcut: hls.js comes from the CDN, pinned, on first use; vendor it if the CDN is ever a problem
 const HLS_JS = 'https://cdn.jsdelivr.net/npm/hls.js@1.7.5/dist/hls.mjs'
-let hls = null, directRun = 0, directOn = false // directOn: #video plays the title (not a torrent): count its progress
+let hls = null, directRun = 0, directOn = false // directOn: #video plays this title (a stream or a found torrent): count its progress
 async function playDirect (url) {
   stopDirect()
   const run = directRun
@@ -1400,8 +1404,7 @@ function play (info) {
   cur = { ...cur, resume: false, ...info }
   showEpisode()
   show('player')
-  setSource('embed')
-  renderServers()
+  if (localStorage.source === 'p2p' && torrentEngine) { setSource('p2p'); openTorrents() } else { setSource('embed'); renderServers() }
 }
 
 // the episode on screen: title, Previous / Next, and the resume point (Continue Watching). Nothing is marked
@@ -1644,6 +1647,7 @@ $('pref-hideposterless').onchange = e => {
 }
 
 function setSource (src) {
+  if (src === 'embed') stopTorrent()
   $('tab-embed').classList.toggle('on', src === 'embed')
   $('tab-p2p').classList.toggle('on', src === 'p2p')
   $('servers').hidden = src !== 'embed'
@@ -1652,27 +1656,165 @@ function setSource (src) {
   video.hidden = src !== 'p2p'
   if (src === 'embed') video.pause()
 }
-$('tab-embed').onclick = () => setSource('embed')
-$('tab-p2p').onclick = () => setSource('p2p')
+// the tab picked is remembered: the next episode opens on Streams or Torrent again
+$('tab-embed').onclick = () => { localStorage.source = 'embed'; setSource('embed'); if (embed.src === 'about:blank') renderServers() }
+$('tab-p2p').onclick = () => { localStorage.source = 'p2p'; setSource('p2p'); openTorrents() }
 $('back').onclick = () => cur ? openTitle(cur.type, cur.imdb) : loadHome()
 $('logo').onclick = loadHome
 
-// ---------- P2P (WebTorrent) ----------
-// P2P runs in Electron's main process; the iPhone app has no bridge, so it gets streams only
-$('tab-p2p').hidden = !window.scream
-window.scream?.onStats(s => {
-  $('stats').textContent = `${(s.progress * 100).toFixed(0)}% done · ${(s.down / 1024).toFixed(0)} kB/s · ${s.peers} peers`
+// ---------- Torrent ----------
+// Like Hayase: the torrents for the episode are found (Torrentio, the Stremio index: public trackers and Nyaa, by
+// IMDb id, CORS open), the best one starts by itself, and a file the player can't decode is skipped for the next.
+// Engines: Electron's main process (WebTorrent), the Android app's libtorrent (TorrentStream.java, `screamTorrent`
+// in its own page only). The iPhone app has none: no Torrent tab there.
+const torrentWait = new Map()
+let torrentId = 0
+if (window.screamTorrent) screamTorrent.onmessage = e => {
+  const m = JSON.parse(e.data), w = torrentWait.get(m.id)
+  torrentWait.delete(m.id)
+  if (m.error) w?.[1](new Error(m.error)); else w?.[0](m)
+}
+const android = (cmd, x) => new Promise((resolve, reject) => {
+  const id = ++torrentId
+  torrentWait.set(id, [resolve, reject])
+  screamTorrent.postMessage(JSON.stringify({ id, cmd, ...x }))
 })
+const torrentEngine = window.scream?.stream
+  ? { stream: (magnet, idx) => scream.stream(magnet, idx).then(r => r.url), stop: () => scream.stopTorrent() }
+  : window.screamTorrent
+    ? { stream: (magnet, idx) => android('stream', { magnet, idx }).then(r => r.url), stop: () => android('stop').catch(() => {}), stats: () => android('stats').then(r => r.stats) }
+    : null
+$('tab-p2p').hidden = !torrentEngine
+const showStats = s => { $('stats').textContent = s.peers == null ? '' : `${(s.progress * 100).toFixed(0)}% downloaded · ${(s.down / 1048576).toFixed(1)} MB/s · ${s.peers} peers` }
+window.scream?.onStats(showStats)
+let statsPoll, torrentLive = false // statsPoll: Android is asked; Electron's main process sends them
+// leaving the player or the Torrent tab: the download stops and its files go
+function stopTorrent () {
+  if (!torrentLive) return
+  torrentLive = false
+  torrentRun++
+  torrentEngine.stop()
+  clearInterval(statsPoll)
+  $('stats').textContent = ''
+}
 
-$('play').onclick = async () => {
+// Torrentio's answer for the episode, best first: what the player can decode (H.264 + AAC beats HEVC, AV1 and
+// Dolby/DTS sound, which Chromium can't play), what streams (≤ 1080p, no remux) and what is well seeded.
+// The release that last played well comes first: a season pack keeps going.
+const NO_SOUND = /\b(e-?ac-?3|ac-?3|ddp?[ .]?[257][. ]?[01]|ddp|dd\+|dts(-hd)?|truehd|atmos)\b/i
+const torrentCache = new Map()
+let lastRelease = ''
+function parseTorrent (s) {
+  const lines = s.title.split('\n'), meta = lines.find(l => l.includes('👤')) || ''
+  return {
+    hash: s.infoHash, idx: s.fileIdx ?? -1, release: lines[0], file: s.behaviorHints?.filename || lines[1] || lines[0],
+    group: s.behaviorHints?.bingeGroup || '', quality: (s.name.split('\n')[1] || '').trim(),
+    seeders: +(meta.match(/👤 (\d+)/)?.[1] || 0), size: meta.match(/💾 ([\d.]+ [KMGT]B)/)?.[1] || '', site: meta.match(/⚙️ (.+)/)?.[1] || '',
+    trackers: (s.sources || []).filter(x => x.startsWith('tracker:')).map(x => x.slice(8)),
+  }
+}
+function torrentScore (t) {
+  const text = t.release + ' ' + t.file
+  let v = Math.log2(1 + t.seeders) * 10
+  if (/2160p|4k/i.test(t.quality)) v -= 40
+  else if (/1080p/.test(t.quality)) v += 10
+  else if (/720p/.test(t.quality)) v += 5
+  if (/x\.?265|h\.?265|hevc|\bav1\b/i.test(text)) v -= 10
+  if (/remux/i.test(text)) v -= 30
+  if (NO_SOUND.test(text)) v -= 25
+  if (/\baac\b|\bopus\b/i.test(text)) v += 10
+  if (/rutracker/i.test(t.site) || /[а-яё]/i.test(text)) v -= 40 // Russian audio first
+  if (lastRelease && t.group === lastRelease) v += 30
+  return t.seeders ? v : v - 100
+}
+async function findTorrents (c) {
+  const key = epKey()
+  if (!torrentCache.has(key)) {
+    const p = fetch(`https://torrentio.strem.fun/stream/${c.type === 'movie' ? 'movie' : 'series'}/${c.imdb}${c.s ? `:${c.s}:${c.e}` : ''}.json`)
+      .then(r => { if (!r.ok) throw new Error(`Torrentio HTTP ${r.status}`); return r.json() })
+      .then(j => (j.streams || []).filter(s => s.infoHash).map(parseTorrent))
+    torrentCache.set(key, p)
+    p.catch(() => torrentCache.delete(key))
+  }
+  return (await torrentCache.get(key)).map(t => ({ ...t, score: torrentScore(t) })).sort((a, b) => b.score - a.score)
+}
+
+let torrentRun = 0
+async function openTorrents () {
+  const run = ++torrentRun, c = cur, list = $('tlist')
+  list.textContent = 'Looking for torrents…'
+  let found
+  try { found = await findTorrents(c) } catch (e) { if (run === torrentRun) list.textContent = `Torrents: ${e.message}`; return }
+  if (run !== torrentRun) return
+  list.replaceChildren()
+  if (!found.length) return void (list.textContent = 'No torrents found for this one.')
+  for (const t of found.slice(0, 15)) {
+    const b = document.createElement('button')
+    b.className = 'torrent'
+    b.innerHTML = '<b></b><span></span>'
+    b.querySelector('b').textContent = t.file
+    b.querySelector('span').textContent = [t.quality, t.size, `${t.seeders} seeders`, t.site, NO_SOUND.test(t.release + t.file) && 'sound may not play'].filter(Boolean).join(' · ')
+    b.onclick = () => playTorrent(t, b)
+    list.append(b)
+  }
+  list.firstChild.click()
+}
+
+async function playTorrent (t, b) {
+  const run = ++torrentRun
+  for (const x of $('tlist').children) x.classList.toggle('on', x === b)
+  stopDirect()
+  video.removeAttribute('src')
+  status(`Connecting to peers for ${t.file}…`)
+  torrentLive = true
+  window.__name = t.file // names the subtitles you add
+  const magnet = `magnet:?xt=urn:btih:${t.hash}&dn=${enc(t.release)}` + [...t.trackers, 'udp://tracker.opentrackr.org:1337/announce', 'udp://open.stealth.si:80/announce'].map(x => '&tr=' + enc(x)).join('')
   try {
-    const { url, name } = await window.scream.stream($('magnet').value.trim())
-    window.__name = name
+    const url = await torrentEngine.stream(magnet, t.idx)
+    if (run !== torrentRun) return
+    video.src = url
+    directOn = true // its progress counts: ✓, Auto Next, the saved spot
+    offerResume(true)
+    if (resumeAt && cur.resume) video.addEventListener('loadedmetadata', () => $('resume').onclick(), { once: true })
+    video.play().catch(() => {})
+    status(`Streaming ${t.file}`)
+    clearInterval(statsPoll)
+    if (torrentEngine.stats) statsPoll = setInterval(() => torrentEngine.stats().then(showStats).catch(() => {}), 1000)
+    // a file Chromium can't decode: an error, no picture after a minute, or picture without sound after 10 s of
+    // playing → the next one
+    const started = Date.now(), check = setInterval(() => {
+      if (run !== torrentRun) return clearInterval(check)
+      const why = video.error ? 'the player can\'t open this file'
+        : video.readyState < 2 && Date.now() - started > 60000 ? 'no picture after a minute'
+          : video.currentTime > 10 && video.webkitVideoDecodedByteCount > 0 && video.webkitAudioDecodedByteCount === 0 ? 'no sound from this file' : ''
+      if (why) { clearInterval(check); skipTorrent(b, why) } else if (video.currentTime > 10) { clearInterval(check); lastRelease = t.group } // it plays
+    }, 1000)
+  } catch (e) {
+    if (run === torrentRun) skipTorrent(b, e.message)
+  }
+}
+// grey this one out and start the next untried one
+function skipTorrent (b, why) {
+  b.disabled = true
+  b.title = why
+  const next = [...$('tlist').children].find(x => !x.disabled && x !== b)
+  status(next ? `${why}: trying the next torrent` : `${why}; no other torrent left`)
+  next?.click()
+}
+
+// a magnet of your own: played as it is, its progress not counted (it may be anything)
+$('play').onclick = async () => {
+  const run = ++torrentRun
+  try {
     stopDirect() // a German HLS stream may still hold the video element
+    torrentLive = true
+    const url = await torrentEngine.stream($('magnet').value.trim(), -1)
+    window.__name = decodeURIComponent(url.split('/').pop())
+    if (run !== torrentRun) return
     video.src = url
     setSource('p2p')
     video.play().catch(() => {})
-    status(`Streaming ${name}`)
+    status('Streaming your magnet')
   } catch (err) {
     status(`Error: ${err.message}`)
   }

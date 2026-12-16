@@ -436,6 +436,12 @@ dialog::backdrop { background: rgba(10, 8, 18, .7); }
 
 #p2p { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; }
 .p2prow { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.tlist { display: flex; flex-direction: column; gap: 6px; color: var(--muted); }
+.torrent { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; padding: 8px 12px; border-radius: 10px; }
+.torrent b { font-weight: 600; overflow-wrap: anywhere; }
+.torrent span { font-size: 13px; color: var(--muted); }
+.torrent.on { box-shadow: inset 0 0 0 2px var(--amber); }
+.torrent:disabled { opacity: .45; }
 .p2prow input:not([type=file]) { flex: 1; min-width: 220px; }
 #p2p textarea { width: 100%; margin: 8px 0; }
 

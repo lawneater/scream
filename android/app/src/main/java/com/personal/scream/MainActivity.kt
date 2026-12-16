@@ -39,6 +39,7 @@ class MainActivity : Activity() {
     }
 
     private val chrome = Chrome()
+    private val torrents by lazy { TorrentStream(java.io.File(cacheDir, "torrent")) }
 
     private fun readAsset(name: String) = assets.open(name).bufferedReader().use { it.readText() }
 
@@ -62,6 +63,25 @@ class MainActivity : Activity() {
             webChromeClient = chrome
             addJavascriptInterface(Native(), "ScreamAndroid")
         }
+        // torrent streaming: `screamTorrent` exists only in the app's own page (not in the embeds' frames), so only
+        // Scream itself can start a download. Messages: {id, cmd: stream|stats|stop, magnet, idx} → {id, url|stats|error}
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER))
+            WebViewCompat.addWebMessageListener(web, "screamTorrent", setOf("https://$host")) { _, message, _, isMainFrame, reply ->
+                val m = message.data?.takeIf { isMainFrame }?.let { runCatching { JSONObject(it) }.getOrNull() } ?: return@addWebMessageListener
+                Thread {
+                    val answer = JSONObject().put("id", m.optInt("id"))
+                    try {
+                        when (m.optString("cmd")) {
+                            "stream" -> answer.put("url", torrents.stream(m.getString("magnet"), m.optInt("idx", -1)))
+                            "stats" -> answer.put("stats", JSONObject(torrents.stats()))
+                            "stop" -> torrents.stop()
+                        }
+                    } catch (e: Throwable) { // LinkageError too: a phone the native library doesn't fit
+                        answer.put("error", e.message ?: e.toString())
+                    }
+                    runOnUiThread { reply.postMessage(answer.toString()) }
+                }.start()
+            }
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT))
             WebViewCompat.addDocumentStartJavaScript(web, readAsset("subfilter.js") + ";patchSubtitleDownloads()", setOf("*"))
         setContentView(web)

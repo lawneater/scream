@@ -34,7 +34,7 @@ Or double-click `Scream.lnk` on the desktop — same thing without a terminal. I
 - **Episodes beside the player** — the season tabs and episodes (✓, progress bars, the playing one marked) to the right of the player on wide screens, under it on phones
 - **Address per episode** — `#watch/<type>/<imdb>/<s>/<e>` (`#title/…` on a title page), replaced, never pushed, so Back stays player → title → home; a reload, or Android restarting a crashed page, comes back to that episode
 - **Watched = really watched** — opening an episode marks nothing. VidStuck (`VIDEO_PROGRESS`) and Vidsrc (`PLAYER_EVENT`) post their playback to the app (checked: the message comes from the embed's frame and names this title), our own player has `timeupdate`. At 90 % a title gets its ✓, Continue moves to the next episode and Next lights up; progress is saved every 10 s until then. When the embed changes episode itself (autoplay, its own episode list) the player follows: title, Prev/Next, resume point. VidSync posts nothing, so on it nothing is marked. A one-time cleanup removed the old open-equals-watched ✓ from each show's resume point on
-- **P2P** (desktop only) — magnet streaming (DHT + trackers + WebRTC peers): subtitle file/URL/mirror list, in-file audio tracks + synced external audio
+- **Torrent** (Windows and Android; not iPhone) — like Hayase: the Torrent tab lists the episode's or film's torrents from Torrentio (the Stremio index: public trackers and Nyaa, by IMDb id) and starts the best: what Chromium decodes (H.264/AAC over HEVC/AV1 and Dolby/DTS sound), ≤ 1080p, no remux, well seeded, no Russian-first audio, and the release that last played (season packs keep going). A torrent with no peers, a file the player can't open, no picture after a minute or picture without sound gets greyed out and the next one starts. Only the episode's file of a pack downloads; it streams while downloading, seeks jump ahead, and leaving the player (or switching to Streams) stops it and deletes the files. Progress counts like a stream (✓, Auto Next, Continue), and the tab is remembered for the next episode. Engines: WebTorrent in Electron's main process; on Android libtorrent (`TorrentStream.java`, libtorrent4j, arm64 + arm) behind a loopback HTTP server, reachable only from the app's own page (`screamTorrent` message listener). Pasting a magnet still works; subtitle file/URL/mirror list, in-file audio tracks + synced external audio
 
 ## iPhone app
 
@@ -54,6 +54,8 @@ Ad protection matches the desktop: `ad-rules.json` (WebKit content-blocker forma
 - `node test-recommend.js` — plain node: ranking, reasons, the not-for-me profile, exclusions, diversity, similar titles
 - `node test-discover.js` — Discover rows and mood grid, Movies page filters + endless scroll to the end, Series page, Top Picks / Because you watched, dismiss, a Like feeding the picks; generated catalogue mocked
 - `node test-audio.js` — real app: audioTracks API present, external audio loads from mirrors (bad one skipped) and follows play/pause
+- `node test-p2p.js` — Torrent tab: ranking, skipping dead/unplayable torrents, Next on the same release, stop on leaving (Torrentio and the engine faked)
+- `node test-torrent.js [magnet]` — the Android engine on this PC's JVM (JDK + internet): Sintel's start, end, a seek mid-download, stop deletes
 - `node test-engine.js [magnet]` — P2P engine + swarm + server URL
 - `node test-metadata.js` — magnet metadata exchange over loopback
 - `node test-adrules.js` — ad rules block the seen popunder tags, spare the players' scripts, stay WebKit-compilable
