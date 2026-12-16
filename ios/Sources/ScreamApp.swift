@@ -31,6 +31,7 @@ struct WebView: UIViewRepresentable {
                                                                     injectionTime: .atDocumentStart, forMainFrameOnly: false))
         }
         config.userContentController.addScriptMessageHandler(NativeFetch(), contentWorld: .page, name: "screamFetch")
+        config.userContentController.addScriptMessageHandler(Torrents(), contentWorld: .page, name: "screamTorrent")
         let web = WKWebView(frame: .zero, configuration: config)
         web.uiDelegate = context.coordinator
         web.navigationDelegate = context.coordinator
@@ -68,6 +69,32 @@ final class NativeFetch: NSObject, WKScriptMessageHandlerWithReply {
             let text = (response as? HTTPURLResponse)?.statusCode == 200 ? data.flatMap { String(data: $0, encoding: .utf8) } : nil
             DispatchQueue.main.async { text != nil ? replyHandler(text, nil) : replyHandler(nil, error?.localizedDescription ?? "HTTP error") }
         }.resume()
+    }
+}
+
+// Torrent streaming (torrent/TorrentStream.mm, libtorrent, like the Android app): the page sends
+// {cmd: stream|stats|stop, magnet, idx} and gets the file's http://127.0.0.1 URL, the stats as JSON, or nothing.
+// Only the app's own page may ask, so an embed can't start a download.
+final class Torrents: NSObject, WKScriptMessageHandlerWithReply {
+    private let engine = TorrentStream(directory: FileManager.default.temporaryDirectory.appendingPathComponent("torrent").path)
+    private let queue = DispatchQueue(label: "torrent", attributes: .concurrent) // stream waits up to a minute for peers
+
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage,
+                               replyHandler: @escaping (Any?, String?) -> Void) {
+        guard message.frameInfo.isMainFrame, let m = message.body as? [String: Any], let cmd = m["cmd"] as? String
+        else { return replyHandler(nil, "not allowed") }
+        queue.async {
+            var result: Any? = nil, failure: String? = nil
+            switch cmd {
+            case "stream":
+                do { result = try self.engine.stream(m["magnet"] as? String ?? "", file: Int32((m["idx"] as? NSNumber)?.intValue ?? -1)) }
+                catch { failure = error.localizedDescription }
+            case "stats": result = self.engine.stats()
+            case "stop": self.engine.stop()
+            default: failure = "unknown command"
+            }
+            DispatchQueue.main.async { replyHandler(result, failure) }
+        }
     }
 }
 

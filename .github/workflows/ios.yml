@@ -18,6 +18,28 @@ jobs:
         run: |
           mkdir -p ios/Web
           cp index.html recommend.js renderer.js subfilter.js styles.css ad-rules.json ios/Web/
+      # The torrent engine (ios/torrent): libtorrent and TorrentStream.mm built for iPhone with CMake. The checkout and
+      # the build folder are cached, so a push recompiles only what changed; the first build is the long one.
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ${{ runner.temp }}/libtorrent
+            ${{ runner.temp }}/tb
+          key: torrent-lt2.0.16-${{ hashFiles('ios/torrent/**') }}
+          restore-keys: torrent-lt2.0.16-
+      - name: Build the torrent engine
+        run: |
+          LT="$RUNNER_TEMP/libtorrent"
+          [ -d "$LT/src" ] || git clone -q --depth 1 --branch v2.0.16 --recurse-submodules --shallow-submodules https://github.com/arvidn/libtorrent "$LT"
+          HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install boost   # headers only: libtorrent needs no Boost library
+          BOOST_DIR=$(ls -d "$(brew --prefix boost)"/lib/cmake/Boost-* | head -1)
+          cmake -S ios/torrent -B "$RUNNER_TEMP/tb" -DLIBTORRENT_DIR="$LT" \
+            -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=16.0 -DCMAKE_BUILD_TYPE=Release \
+            -DBoost_DIR="$BOOST_DIR" -DBUILD_SHARED_LIBS=OFF -Dencryption=OFF -Ddeprecated-functions=OFF \
+            -DCMAKE_CXX_FLAGS="-DTORRENT_HAVE_MMAP=0"
+          cmake --build "$RUNNER_TEMP/tb" --target screamtorrent torrent-rasterbar -j 4
+          mkdir -p ios/torrent/lib
+          cp "$RUNNER_TEMP/tb/libscreamtorrent.a" "$RUNNER_TEMP/tb/libtorrent/libtorrent-rasterbar.a" ios/torrent/lib/
       # Prebuilt release instead of brew, which spends minutes updating itself first.
       - name: Generate Xcode project
         working-directory: ios

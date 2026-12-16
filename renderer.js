@@ -1679,11 +1679,14 @@ const android = (cmd, x) => new Promise((resolve, reject) => {
   torrentWait.set(id, [resolve, reject])
   screamTorrent.postMessage(JSON.stringify({ id, cmd, ...x }))
 })
+const ios = window.webkit?.messageHandlers?.screamTorrent
 const torrentEngine = window.scream?.stream
   ? { stream: (magnet, idx) => scream.stream(magnet, idx).then(r => r.url), stop: () => scream.stopTorrent() }
   : window.screamTorrent
     ? { stream: (magnet, idx) => android('stream', { magnet, idx }).then(r => r.url), stop: () => android('stop').catch(() => {}), stats: () => android('stats').then(r => r.stats) }
-    : null
+    : ios // the iPhone's player opens MP4 only (no MKV): only those are offered
+      ? { stream: (magnet, idx) => ios.postMessage({ cmd: 'stream', magnet, idx }), stop: () => ios.postMessage({ cmd: 'stop' }).catch(() => {}), stats: () => ios.postMessage({ cmd: 'stats' }).then(JSON.parse), mp4Only: true }
+      : null
 $('tab-p2p').hidden = !torrentEngine
 const showStats = s => { $('stats').textContent = s.peers == null ? '' : `${(s.progress * 100).toFixed(0)}% downloaded · ${(s.down / 1048576).toFixed(1)} MB/s · ${s.peers} peers` }
 window.scream?.onStats(showStats)
@@ -1732,7 +1735,8 @@ async function findTorrents (c) {
   if (!torrentCache.has(key)) {
     const p = fetch(`https://torrentio.strem.fun/stream/${c.type === 'movie' ? 'movie' : 'series'}/${c.imdb}${c.s ? `:${c.s}:${c.e}` : ''}.json`)
       .then(r => { if (!r.ok) throw new Error(`Torrentio HTTP ${r.status}`); return r.json() })
-      .then(j => (j.streams || []).filter(s => s.infoHash).map(parseTorrent))
+      .then(j => (j.streams || []).filter(s => s.infoHash).map(parseTorrent)
+        .filter(t => !torrentEngine.mp4Only || /\.(mp4|m4v|mov)$/i.test(t.file) || /\b(yts|yify)\b/i.test(t.release + ' ' + t.site)))
     torrentCache.set(key, p)
     p.catch(() => torrentCache.delete(key))
   }
@@ -1747,7 +1751,7 @@ async function openTorrents () {
   try { found = await findTorrents(c) } catch (e) { if (run === torrentRun) list.textContent = `Torrents: ${e.message}`; return }
   if (run !== torrentRun) return
   list.replaceChildren()
-  if (!found.length) return void (list.textContent = 'No torrents found for this one.')
+  if (!found.length) return void (list.textContent = `No ${torrentEngine.mp4Only ? 'MP4 ' : ''}torrents found for this one.`)
   for (const t of found.slice(0, 15)) {
     const b = document.createElement('button')
     b.className = 'torrent'
@@ -1771,7 +1775,7 @@ async function playTorrent (t, b) {
   const magnet = `magnet:?xt=urn:btih:${t.hash}&dn=${enc(t.release)}` + [...t.trackers, 'udp://tracker.opentrackr.org:1337/announce', 'udp://open.stealth.si:80/announce'].map(x => '&tr=' + enc(x)).join('')
   try {
     const url = await torrentEngine.stream(magnet, t.idx)
-    if (run !== torrentRun) return
+    if (run !== torrentRun) { if (!torrentLive) torrentEngine.stop(); return } // you left while it was connecting
     video.src = url
     directOn = true // its progress counts: ✓, Auto Next, the saved spot
     offerResume(true)
