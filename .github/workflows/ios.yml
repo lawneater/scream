@@ -24,6 +24,7 @@ jobs:
         with:
           path: |
             ${{ runner.temp }}/libtorrent
+            ${{ runner.temp }}/boost_1_86_0
             ${{ runner.temp }}/tb
           key: torrent-lt2.0.16-${{ hashFiles('ios/torrent/**') }}
           restore-keys: torrent-lt2.0.16-
@@ -31,11 +32,13 @@ jobs:
         run: |
           LT="$RUNNER_TEMP/libtorrent"
           [ -d "$LT/src" ] || git clone -q --depth 1 --branch v2.0.16 --recurse-submodules --shallow-submodules https://github.com/arvidn/libtorrent "$LT"
-          HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install boost   # headers only: libtorrent needs no Boost library
-          BOOST_DIR=$(ls -d "$(brew --prefix boost)"/lib/cmake/Boost-* | head -1)
+          # Boost's headers only (libtorrent needs no Boost library), straight from boost.org: Homebrew has no ready
+          # packages for this Intel runner any more and compiles Boost for ~50 min
+          B="$RUNNER_TEMP/boost_1_86_0"
+          [ -d "$B/boost" ] || curl -fsSL https://archives.boost.io/release/1.86.0/source/boost_1_86_0.tar.gz | tar xz -C "$RUNNER_TEMP" boost_1_86_0/boost
           cmake -S ios/torrent -B "$RUNNER_TEMP/tb" -DLIBTORRENT_DIR="$LT" \
             -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=16.0 -DCMAKE_BUILD_TYPE=Release \
-            -DBoost_DIR="$BOOST_DIR" -DBUILD_SHARED_LIBS=OFF -Dencryption=OFF -Ddeprecated-functions=OFF \
+            -DCMAKE_POLICY_DEFAULT_CMP0167=OLD -DBoost_NO_BOOST_CMAKE=ON -DBoost_INCLUDE_DIR="$B" -DBUILD_SHARED_LIBS=OFF -Dencryption=OFF -Ddeprecated-functions=OFF \
             -DCMAKE_CXX_FLAGS="-DTORRENT_HAVE_MMAP=0"
           cmake --build "$RUNNER_TEMP/tb" --target screamtorrent torrent-rasterbar -j 4
           mkdir -p ios/torrent/lib
