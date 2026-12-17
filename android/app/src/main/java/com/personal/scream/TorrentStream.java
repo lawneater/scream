@@ -4,10 +4,13 @@ import org.libtorrent4j.FileStorage;
 import org.libtorrent4j.Priority;
 import org.libtorrent4j.SessionHandle;
 import org.libtorrent4j.SessionManager;
+import org.libtorrent4j.SessionParams;
+import org.libtorrent4j.SettingsPack;
 import org.libtorrent4j.TorrentFlags;
 import org.libtorrent4j.TorrentHandle;
 import org.libtorrent4j.TorrentInfo;
 import org.libtorrent4j.TorrentStatus;
+import org.libtorrent4j.swig.settings_pack;
 
 import java.io.BufferedReader;
 import java.io.File;
@@ -39,20 +42,23 @@ public final class TorrentStream {
 
     public TorrentStream(File dir) { this.dir = dir; }
 
-    // file `idx` of the magnet (-1 or out of range: its largest video) as an http://127.0.0.1 URL; waits up to 60 s for
-    // the torrent's details from the swarm
+    // file `idx` of the magnet (-1 or out of range: its largest video) as an http://127.0.0.1 URL; waits up to 30 s for
+    // the torrent's details from the swarm (the page then tries the next torrent)
     public synchronized String stream(String magnet, int idx) throws Exception {
         if (server == null) {
             deleteTree(dir); // what an earlier run left behind
             dir.mkdirs();
-            session.start();
+            // all trackers at once: one at a time (libtorrent's default) waits out each dead one's timeout
+            session.start(new SessionParams(new SettingsPack()
+                .setBoolean(settings_pack.bool_types.announce_to_all_tiers.swigValue(), true)
+                .setBoolean(settings_pack.bool_types.announce_to_all_trackers.swigValue(), true)));
             server = new ServerSocket(0, 50, InetAddress.getLoopbackAddress());
             Thread t = new Thread(this::accept, "torrent-http");
             t.setDaemon(true);
             t.start();
         }
         stop();
-        byte[] data = session.fetchMagnet(magnet, 60, dir);
+        byte[] data = session.fetchMagnet(magnet, 30, dir);
         if (data == null) throw new IOException("no peers sent the torrent's details");
         TorrentInfo ti = new TorrentInfo(data);
         FileStorage fs = ti.files();

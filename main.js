@@ -18,7 +18,15 @@ ipcMain.handle('stream', async (_, magnet, idx = -1) => new Promise(async (resol
   if (!magnet.includes('tr=')) magnet += TRACKERS.map(t => `&tr=${encodeURIComponent(t)}`).join('')
   const t = torrent = client.add(magnet)
   t.on('error', reject)
+  // no details from the swarm in 30 s: give up, so the page tries the next torrent (it used to wait forever)
+  const timer = setTimeout(() => {
+    if (t.ready) return
+    t.destroy({ destroyStore: true })
+    if (torrent === t) torrent = null
+    reject(new Error('no peers sent the torrent\'s details'))
+  }, 30000)
   t.on('ready', async () => {
+    clearTimeout(timer)
     const file = t.files[idx] || t.files.find(f => /\.(mp4|webm|mkv|m4v|mov|avi)$/i.test(f.name)) || t.files[0]
     for (const f of t.files) if (f !== file) f.deselect() // only the episode, not the whole season pack
     // localhost HTTP bridge so <video> can read the file; the content itself comes from the P2P swarm.

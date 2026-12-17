@@ -92,6 +92,9 @@ public:
             std::filesystem::create_directories(dir_, ec);
             lt::settings_pack pack;
             pack.set_int(lt::settings_pack::alert_mask, lt::alert_category::error);
+            // all trackers at once: one at a time (libtorrent's default) waits out each dead one's timeout
+            pack.set_bool(lt::settings_pack::announce_to_all_tiers, true);
+            pack.set_bool(lt::settings_pack::announce_to_all_trackers, true);
             session_ = std::make_unique<lt::session>(lt::session_params(pack));
             startServer();
         }
@@ -103,7 +106,7 @@ public:
         params.save_path = dir_;
         params.flags |= lt::torrent_flags::sequential_download | lt::torrent_flags::default_dont_download;
         lt::torrent_handle h = session_->add_torrent(std::move(params));
-        auto const until = clock_type::now() + std::chrono::seconds(60);
+        auto const until = clock_type::now() + std::chrono::seconds(30); // then the page tries the next torrent
         std::shared_ptr<const lt::torrent_info> info;
         while (!(info = h.torrent_file())) {
             bool const stopped = generation_ != mine;

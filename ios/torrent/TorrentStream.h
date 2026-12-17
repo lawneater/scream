@@ -7,7 +7,7 @@ NS_ASSUME_NONNULL_BEGIN
 @interface TorrentStream : NSObject
 - (instancetype)initWithDirectory:(NSString *)directory;
 // file `idx` of the magnet (-1 or out of range: its largest video) as an http://127.0.0.1 URL; blocks until the
-// torrent's details arrive from the swarm (60 s at most)
+// torrent's details arrive from the swarm (30 s at most)
 - (nullable NSString *)stream:(NSString *)magnet file:(int)idx error:(NSError **)error;
 // {"progress":0..1 of the file,"down":bytes/s,"peers":n}, or {} when nothing streams
 - (NSString *)stats;

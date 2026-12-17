@@ -1705,6 +1705,11 @@ function stopTorrent () {
 // Dolby/DTS sound, which Chromium can't play), what streams (≤ 1080p, no remux) and what is well seeded.
 // The release that last played well comes first: a season pack keeps going.
 const NO_SOUND = /\b(e-?ac-?3|ac-?3|ddp?[ .]?[257][. ]?[01]|ddp|dd\+|dts(-hd)?|truehd|atmos)\b/i
+// every magnet gets these too (Torrentio's own list for most torrents is empty). The HTTP one is for networks that
+// block or slow UDP, which phones often are on; checked 2026-12-17: the others answered or are in Torrentio's lists
+const TRACKERS = ['http://tracker.opentrackr.org:1337/announce', 'udp://tracker.opentrackr.org:1337/announce', 'udp://open.stealth.si:80/announce',
+  'udp://tracker.torrent.eu.org:451/announce', 'udp://open.demonii.com:1337/announce', 'udp://exodus.desync.com:6969/announce',
+  'udp://open.tracker.cl:1337/announce', 'udp://tracker.qu.ax:6969/announce']
 const torrentCache = new Map()
 let lastRelease = ''
 function parseTorrent (s) {
@@ -1772,7 +1777,7 @@ async function playTorrent (t, b) {
   status(`Connecting to peers for ${t.file}…`)
   torrentLive = true
   window.__name = t.file // names the subtitles you add
-  const magnet = `magnet:?xt=urn:btih:${t.hash}&dn=${enc(t.release)}` + [...t.trackers, 'udp://tracker.opentrackr.org:1337/announce', 'udp://open.stealth.si:80/announce'].map(x => '&tr=' + enc(x)).join('')
+  const magnet = `magnet:?xt=urn:btih:${t.hash}&dn=${enc(t.release)}` + [...new Set([...t.trackers, ...TRACKERS])].map(x => '&tr=' + enc(x)).join('')
   try {
     const url = await torrentEngine.stream(magnet, t.idx)
     if (run !== torrentRun) { if (!torrentLive) torrentEngine.stop(); return } // you left while it was connecting
